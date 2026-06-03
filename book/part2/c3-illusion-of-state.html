@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>C.3 The illusion of state</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/c3-illusion-of-state";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread C</span>
+    <h1>C.3 The illusion of state</h1>
+    <p class="lead">State-space models look like RNNs: they carry a hidden state forward through time. So surely they track state better than a transformer? No. Because the recurrence is <em>linear</em>, it unrolls into a parallel scan, which lands the model right back in \(\mathsf{TC}^0\), the same ceiling as a transformer. The "state" is real; the sequential power is an illusion.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2404.08819 · source slug <code>merrill_illusion_of_state_ssm</code> · Merrill, Petty &amp; Sabharwal, COLM 2024 (NYU / AI2)</div>
+      <p class="claim">Modern state-space models (Mamba-style, with linear/diagonal state transitions) are no more powerful than transformers for state tracking: both are confined to \(\mathsf{TC}^0\) and cannot solve inherently sequential, \(\mathsf{NC}^1\)-hard problems such as the \(S_5\) permutation word problem. The recurrent form suggests unbounded sequential memory, but a linear recurrence is an associative scan that parallelizes away.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2404.08819" target="_blank" rel="noopener">arXiv 2404.08819</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../part1/13-state-space-models.html">1.3 State-space models</a>
+        <a class="chip" href="a3-saturated-tc0.html">A.3 TC0 ceiling</a>
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 S5, TC0 vs NC1</a>
+        <a class="chip" href="../foundations/03-chomsky-hierarchy.html">0.3 Parallel vs serial DP</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>SSMs (S4, Mamba) were sold partly on a complexity-theory promise: linear-time recurrence that, unlike attention, keeps a genuine running state, hinting at power transformers lack. This paper checks the promise against the circuit ruler and finds it empty. The lesson generalizes: <em>recurrent shape does not imply sequential power</em>. What matters is whether the update is associative. If it is, the model is secretly parallel, and parallel means \(\mathsf{TC}^0\).</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/c3-hierarchy.png" alt="Complexity hierarchy within NC1 showing transformers and SSMs both confined to a TC0-level region below NC1-complete problems.">
+      <figcaption><span class="figsrc">Figure 2 · Merrill, Petty &amp; Sabharwal, COLM 2024 · <a href="https://arxiv.org/abs/2404.08819" target="_blank" rel="noopener">arXiv:2404.08819</a></span> The hierarchy inside \(\mathsf{NC}^1\). Transformers and SSMs both sit at the \(\mathsf{TC}^0\) level; the \(\mathsf{NC}^1\)-complete word problems (non-solvable groups like \(S_5\)) are above both.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>A linear SSM updates a hidden state \(h_t = A_t h_{t-1} + B_t x_t\) with \(A_t\) a (often diagonal) matrix depending only on the input. Unrolling gives \(h_t\) as a sum of products of the \(A\)'s, and because matrix multiplication is associative, all prefixes can be computed by a <span class="term" data-tip="Parallel scan: compute all prefix combinations of an associative operation in O(log n) depth via a balanced tree.">parallel prefix scan</span>, in \(O(\log n)\) depth, with the diagonal/commuting structure collapsing it further into \(\mathsf{TC}^0\).</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(the \(S_5\) word problem, the canonical hard case)</span></div>
+      <p>Given a sequence of permutations of five elements, output their composition. \(S_5\) is <em>non-solvable</em>, which makes this problem \(\mathsf{NC}^1\)-complete: solving it for all lengths in constant depth would collapse \(\mathsf{TC}^0=\mathsf{NC}^1\). It is the standard witness for "inherently sequential state". Concretely, take \(g=(1\,2\,3\,4\,5)\) and \(h=(1\,2)\); the input word <code>g h</code> means "apply \(g\), then \(h\)", which sends \((1,2,3,4,5)\mapsto(1,3,4,5,2)\), and the task is to compute that final arrangement for a word of arbitrary length.</p>
+    </div>
+
+    <h2>3 · The key idea: linear recurrence = associative scan = TC0</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Merrill, Petty &amp; Sabharwal 2024)</span></div>
+      <p>Linear state-space models are in (uniform) \(\mathsf{TC}^0\). Consequently they cannot solve \(\mathsf{NC}^1\)-hard state-tracking problems (the \(S_5\) word problem, general permutation composition) at all lengths, exactly the same limitation as transformers (<a href="a3-saturated-tc0.html">A.3</a>).</p>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the experiments show)</span></div>
+      <p>The theory is backed by a learning experiment. Models are trained on a word-problem tagging task (at each step \(i\), output the product of the first \(i\) group elements) for sequences drawn from \(A_5\) (which is \(\mathsf{NC}^1\)-complete), \(A_4\times\mathbb{Z}_5\), and \(\mathbb{Z}_{60}\). Plotting the minimum depth that reaches \(>90\%\) test accuracy against sequence length, a single-layer RNN and the proposed input-dependent IDS4 solve all three groups at arbitrary length, while transformer, S4, and Mamba models need depth that grows with the sequence length on the non-commutative groups, exactly as the \(\mathsf{TC}^0\) bound predicts. Among the \(\mathsf{TC}^0\) models, S4 and Mamba are actually no worse than (and often better than) the transformer at this approximate state tracking.</p>
+    </div>
+    <p>This is precisely the <em>parallel-vs-serial</em> distinction of <a href="../foundations/03-chomsky-hierarchy.html">§0.3</a>. An associative recurrence is a parallelizable dynamic program; its critical-path depth is \(O(\log n)\), so the work folds into a shallow circuit. Genuinely sequential state tracking is a <em>non-associative</em> recurrence with critical-path depth \(\Theta(n)\), which no constant-depth model can shortcut. RNNs and LSTMs (<a href="e1-rnn-hierarchy.html">E.1</a>) use a non-linear recurrence and so can, in principle, escape; the price is that they cannot be trained by a parallel scan.</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the architecture trilemma)</span></div>
+      <p>You seem to get to pick two of: parallel training, linear-time inference, and true sequential state. Transformers and linear SSMs take the first two and forfeit the third (\(\mathsf{TC}^0\)). Non-linear RNNs take the third and one other but lose parallel training. Chain-of-thought (<a href="d3-chain-of-thought.html">D.3</a>) is the escape hatch: spend serial decoding steps to buy back the sequential depth the forward pass refuses to provide.</p>
+    </div>
+
+    <h3>See it: compose permutations of five elements</h3>
+    <p>Apply the two generators of \(S_5\) and watch the running permutation. Tracking it exactly for arbitrary length is \(\mathsf{NC}^1\)-complete, beyond the associative scan an SSM (or transformer) can run in constant depth.</p>
+    <div class="widget" id="s5">
+      <div class="wtitle">🔀 S5 word problem: where 1..5 end up</div>
+      <div class="whelp">g = 5-cycle, h = swap(1,2). Together they generate all of S5 (non-solvable ⇒ NC¹-complete).</div>
+      <div class="controls">
+        <button id="s5g" class="primary">apply g</button>
+        <button id="s5h" class="primary">apply h</button>
+        <button id="s5r">reset</button>
+      </div>
+      <div id="s5word" style="font-family:var(--mono);font-size:.85rem;margin:8px 0;color:var(--muted)"></div>
+      <div id="s5out" style="overflow-x:auto"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not "SSMs are useless".</strong> \(\mathsf{TC}^0\) is plenty for language modeling; the result is about a specific worst-case capability, sequential state tracking.</li>
+      <li><strong>Linear recurrence specifically.</strong> Non-linear or input-dependent gating can change the picture; the theorem targets the linear/diagonal designs that dominate practice.</li>
+      <li><strong>Conditional separation.</strong> "Cannot solve \(S_5\)" rests on \(\mathsf{TC}^0\neq\mathsf{NC}^1\), the standard conjecture.</li>
+      <li><strong>One forward pass.</strong> As always, decoding steps (CoT) escape the ceiling (<a href="d3-chain-of-thought.html">D.3</a>).</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The model.</strong> What SSMs are and why they scan (<a href="../part1/13-state-space-models.html">1.3</a>).</li>
+      <li><strong>Same ceiling.</strong> The transformer \(\mathsf{TC}^0\) bound (<a href="a3-saturated-tc0.html">A.3</a>) and the shortcut view of state tracking (<a href="c1-shortcuts-to-automata.html">C.1</a>).</li>
+      <li><strong>The unifying lens.</strong> Associative vs. non-associative recurrence is the parallel/serial DP split of <a href="../foundations/03-chomsky-hierarchy.html">§0.3</a>; escaping it needs depth (<a href="d2-parallel-log-depth.html">D.2</a>) or CoT (<a href="d3-chain-of-thought.html">D.3</a>).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That an SSM's linear recurrence is an associative scan, so despite its RNN-like shape it is confined to \(\mathsf{TC}^0\) and cannot track inherently sequential state (the \(S_5\) word problem), exactly the transformer's limit. The deciding factor is associativity of the update, the parallel-vs-serial axis of §0.3, not whether the model "has a state".</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var N = 5, perm = [0, 1, 2, 3, 4], word = [];
+      var wordEl = document.getElementById("s5word"), out = document.getElementById("s5out");
+      function compose(p, gen) { return gen.map(function (g) { return p[g]; }); }
+      var G = [1, 2, 3, 4, 0];           // 5-cycle: position i receives old i+1
+      var Hh = [1, 0, 2, 3, 4];          // swap first two
+      function apply(gen, name) { perm = compose(perm, gen); word.push(name); render(); }
+      function render() {
+        wordEl.textContent = "word: " + (word.length ? word.join(" · ") : "(identity)");
+        var W = 360, H = 130, pad = 30;
+        function x(i) { return pad + i / (N - 1) * (W - 2 * pad); }
+        var svg = "<svg width='" + W + "' height='" + H + "' viewBox='0 0 " + W + " " + H + "'>";
+        svg += "<defs><marker id='s5a' markerWidth='7' markerHeight='7' refX='5' refY='3' orient='auto'><path d='M0,0 L6,3 L0,6 z' fill='var(--accent)'/></marker></defs>";
+        for (var i = 0; i < N; i++) {
+          svg += "<circle cx='" + x(i) + "' cy='25' r='12' fill='var(--bg-elev)' stroke='var(--border)'/><text x='" + x(i) + "' y='29' font-size='11' text-anchor='middle' font-family='monospace' fill='var(--muted)'>" + (i + 1) + "</text>";
+          svg += "<circle cx='" + x(i) + "' cy='105' r='12' fill='var(--accent-2)' stroke='var(--border)'/><text x='" + x(i) + "' y='109' font-size='11' text-anchor='middle' font-family='monospace' fill='#fff'>" + (perm[i] + 1) + "</text>";
+          svg += "<line x1='" + x(i) + "' y1='38' x2='" + x(i) + "' y2='92' stroke='var(--accent)' stroke-width='1.6' opacity='.65' marker-end='url(#s5a)'/>";
+        }
+        svg += "<text x='4' y='28' font-size='9' fill='var(--muted)' font-family='sans-serif'>in</text>";
+        svg += "<text x='2' y='108' font-size='9' fill='var(--muted)' font-family='sans-serif'>out</text>";
+        svg += "</svg>";
+        out.innerHTML = svg + "<div style='font-family:var(--sans);font-size:.8rem;color:var(--text-soft);margin-top:3px'>After " + word.length + " moves the map is fixed, but a constant-depth model cannot reproduce it for arbitrary length: that is the NC¹ barrier.</div>";
+      }
+      document.getElementById("s5g").onclick = function () { apply(G, "g"); };
+      document.getElementById("s5h").onclick = function () { apply(Hh, "h"); };
+      document.getElementById("s5r").onclick = function () { perm = [0, 1, 2, 3, 4]; word = []; render(); };
+      render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>0.2 Regular languages &amp; automata</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "foundations/02-regular-languages-and-automata";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part 0 · Foundations</span>
+    <h1>0.2 Regular languages &amp; finite automata</h1>
+    <p class="lead">The simplest interesting machine is one with a fixed, finite memory: a <strong>deterministic finite automaton</strong> (DFA). The languages it can recognize are the <strong>regular</strong> languages, the bottom rung of the Chomsky hierarchy, and the rung where transformers already get into trouble.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="01-what-is-a-formal-language.html">0.1 Strings &amp; languages</a>
+      </div>
+    </div>
+
+    <h2>A DFA, precisely</h2>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(deterministic finite automaton)</span></div>
+      <p>A DFA is a 5-tuple \((Q, \Sigma, \delta, q_0, F)\):</p>
+      <ul>
+        <li>\(Q\): a finite set of <strong>states</strong> (the entire memory).</li>
+        <li>\(\Sigma\): the input alphabet.</li>
+        <li>\(\delta : Q \times \Sigma \to Q\): the <strong>transition function</strong>, given a state and a symbol, where to go next.</li>
+        <li>\(q_0 \in Q\): the start state.</li>
+        <li>\(F \subseteq Q\): the accepting (final) states.</li>
+      </ul>
+    </div>
+    <p>To run it on \(w = w_1\cdots w_n\): start in \(q_0\), apply \(\delta\) once per symbol, and <strong>accept</strong> iff you end in a state of \(F\). The key feature: the memory is just "which of finitely many states am I in", it cannot grow with the input.</p>
+
+    <h2>The canonical example: PARITY</h2>
+    <p>Is the number of <code>1</code>s odd? Two states suffice, <code>even</code> and <code>odd</code>, and each <code>1</code> flips between them. Step a string through it below.</p>
+
+    <div data-widget="dfa">
+      <script type="application/json">
+      {
+        "name": "PARITY, odd number of 1s?",
+        "alphabet": ["0","1"],
+        "states": ["even","odd"],
+        "start": "even",
+        "accept": ["odd"],
+        "transitions": {"even,0":"even","even,1":"odd","odd,0":"odd","odd,1":"even"},
+        "sample": "1011"
+      }
+      </script>
+    </div>
+
+    <div class="callout warn">
+      <div class="ct">⚠ Foreshadowing: PARITY breaks transformers</div>
+      <p>PARITY is trivial for a 2-state DFA, yet it is one of the hardest things for a transformer to learn robustly. Hahn (2020) proved hard-attention transformers <em>cannot</em> compute it as length grows, and Hahn &amp; Rofin (2024) explain <em>why</em>: PARITY is maximally "sensitive" (flipping one bit flips the answer), and the transformer loss landscape is biased against sensitive functions. We unpack both in <a href="../part2/a1-hahn-limitations.html">A.1</a> and <a href="../part2/a5-sensitive-functions.html">A.5</a>.</p>
+    </div>
+
+    <h2>Another machine: divisibility by 3</h2>
+    <p>States can track residues. Here is a DFA over \(\{0,1\}\) that accepts binary strings whose value is divisible by 3 (reading most-significant-bit first). Notice the memory is still finite, three residue states, no matter how long the number is.</p>
+
+    <div data-widget="dfa">
+      <script type="application/json">
+      {
+        "name": "Binary numbers divisible by 3",
+        "alphabet": ["0","1"],
+        "states": ["r0","r1","r2"],
+        "start": "r0",
+        "accept": ["r0"],
+        "transitions": {"r0,0":"r0","r0,1":"r1","r1,0":"r2","r1,1":"r0","r2,0":"r1","r2,1":"r2"},
+        "sample": "1100",
+        "radix": 2,
+        "divisor": 3,
+        "stateNote": "state rᵢ = (number read so far) mod 3"
+      }
+      </script>
+    </div>
+
+    <h2>Nondeterminism: NFAs and ε-NFAs</h2>
+    <p>Everything so far has been <em>deterministic</em>. In a DFA the pair (current state, next symbol) picks out <strong>exactly one</strong> next state, so a given input drives the machine along a single, fully-determined path, and there is never a choice to make. A <span class="term" data-term="NFA">nondeterministic finite automaton</span> (NFA) keeps all five ingredients of a DFA and relaxes only this one rule: its transition function returns a <em>set</em> of states, \(\delta : Q \times \Sigma \to 2^{Q}\), where \(2^{Q}\) just means "all subsets of \(Q\)." So from one state, on one symbol, the machine can have several possible moves laid out for it instead of one.</p>
+
+    <p>That is what "<strong>zero, one, or several</strong> moves" means. For a fixed \((\text{state}, \text{symbol})\), the set \(\delta(q,a)\) of next states can have:</p>
+    <ul>
+      <li><strong>several</strong> states: the run <em>splits</em> and follows every option at once, as if the machine cloned itself to try each branch in parallel;</li>
+      <li><strong>exactly one</strong> state: an ordinary deterministic step, just like a DFA;</li>
+      <li><strong>zero</strong> states (the empty set \(\varnothing\)): there is no legal move, so <em>that branch dies</em> and drops out of the running. A dead branch does not reject the whole input; the surviving branches carry on.</li>
+    </ul>
+
+    <p>Because branches split, a single input no longer traces one path but a whole <em>tree</em> of possible runs. The acceptance rule is optimistic: an NFA <strong>accepts</strong> \(w\) if <em>some</em> branch of that tree ends in an accepting state, and rejects only if <em>every</em> branch has either died or finished in a non-accepting state. The standard mental image is "guess and verify": at each split the machine guesses, explores all guesses simultaneously, and accepts if any one of them pans out (HMU §2.3). A DFA is just the special case where every \(\delta(q,a)\) has exactly one element, so every DFA already <em>is</em> an NFA, nondeterminism only ever adds options, never removes them.</p>
+
+    <p>Why is that a useful freedom? Consider the language "binary strings whose <strong>third-from-last</strong> symbol is a <code>1</code>." A DFA cannot know in advance where the string ends, so it is forced to track the last three symbols at every step. An NFA instead <em>guesses</em> the spot: it idles in the start state reading anything, at some point bets "this <code>1</code> is the third-from-last symbol," and then merely checks that exactly two more symbols follow.</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>state</th><th>on <code>0</code></th><th>on <code>1</code></th><th>meaning</th></tr></thead>
+        <tbody>
+          <tr><td>\(q_0\) (start)</td><td>\(\{q_0\}\)</td><td>\(\{q_0, q_1\}\)</td><td>keep scanning; on a <code>1</code>, also fork off a guess</td></tr>
+          <tr><td>\(q_1\)</td><td>\(\{q_2\}\)</td><td>\(\{q_2\}\)</td><td>1st of the two trailing symbols (any symbol)</td></tr>
+          <tr><td>\(q_2\)</td><td>\(\{q_3\}\)</td><td>\(\{q_3\}\)</td><td>2nd trailing symbol (any symbol)</td></tr>
+          <tr><td>\(q_3\) (accept)</td><td>\(\varnothing\)</td><td>\(\varnothing\)</td><td>accept iff the string ends exactly here</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The single cell \(\delta(q_0, \mathtt{1}) = \{q_0, q_1\}\) is where the nondeterminism lives: on a <code>1</code> the machine both <em>stays</em> in \(q_0\) (the real third-from-last symbol may still be ahead) and <em>forks a copy</em> into \(q_1\) (betting this is the one). The accepting state \(q_3\) has no outgoing moves at all, \(\varnothing\) in both columns, so a branch sitting in \(q_3\) survives only if the input ends right there, which is exactly the "then two more symbols, then stop" condition. On <code>01100</code>, the branch that guesses the middle <code>1</code> walks \(q_0 \to q_1 \to q_2 \to q_3\) and lands in \(q_3\) just as the string runs out, so the NFA accepts; branches that guessed wrong have all died or stalled in \(q_0\).</p>
+    <p>The pay-off is <em>size</em>. This NFA uses four states. An equivalent DFA cannot guess, so it must remember the last three symbols at all times, needing \(2^{3}=8\) states. For "the \(k\)-th symbol from the end" the NFA stays at \(k+1\) states while the smallest DFA needs \(2^{k}\), an exponential gap we make precise in the theorem below.</p>
+    <p>An <span class="term" data-term="epsilon-NFA">ε-NFA</span> goes one step further and allows <strong>ε-transitions</strong>: edges the machine may follow <em>without consuming an input symbol</em> (HMU §2.5). Think of them as free "you may also be here" links between states. They add no power either, but make machines easy to glue together end-to-end, which is exactly what we want when turning a regular expression into a machine (below).</p>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Kleene: ε-NFA ≡ NFA ≡ DFA ≡ regex)</span></div>
+      <p>Despite appearances, nondeterminism and ε-moves add <strong>no expressive power</strong>. Every NFA (and ε-NFA) can be converted to a DFA recognizing the same language by the <span class="term" data-term="subset construction">subset construction</span>: build a DFA whose states are <em>sets</em> of NFA states, tracking "which states could I be in right now?" (ε-NFAs first collapse ε-reachable states via ε-closure). So:</p>
+      <p style="text-align:center;font-size:1.05rem">\[ \text{ε-NFA} \;\equiv\; \text{NFA} \;\equiv\; \text{DFA} \;\equiv\; \text{regular expression}, \]</p>
+      <p>all four describe exactly the <span class="term" data-term="regular language">regular languages</span> (Kleene's theorem; HMU §2.3.5, §3.2). The first three are the machines we just met; the fourth, regular expressions, is the <em>pattern</em> notation we define in the next section. The one thing that changes across them is <em>size</em>: the subset construction can turn an \(n\)-state NFA into a DFA with up to \(2^{n}\) states (the third-from-last example above is exactly this blow-up). That exponential gap is our first taste of <strong>succinctness</strong>, a theme that returns just below, and that reappears for transformers in Bergsträßer et al. (2025).</p>
+    </div>
+
+    <details class="proof">
+      <summary>Show the proof that every NFA has an equivalent DFA (subset construction)</summary>
+      <div class="proof-body">
+        <p><strong>Claim.</strong> For every NFA \(N=(Q,\Sigma,\delta,q_0,F)\) there is a DFA \(D\) with \(L(D)=L(N)\).</p>
+        <p><strong>Construction.</strong> Let \(D=(2^{Q},\,\Sigma,\,\Delta,\,\{q_0\},\,F')\), where the states of \(D\) are <em>subsets</em> of \(Q\), and</p>
+        <p style="text-align:center">\[ \Delta(S,a) = \bigcup_{q\in S}\delta(q,a), \qquad F' = \{\,S\subseteq Q : S\cap F \neq \varnothing\,\}. \]</p>
+        <p>Intuitively the single DFA state \(S\) records "the set of all states \(N\) <em>could</em> currently be in."</p>
+        <p><strong>Correctness.</strong> Let \(\hat\delta_N(q_0,w)\) be the set of states \(N\) can reach on input \(w\), and \(\hat\Delta(\{q_0\},w)\) the (unique) state \(D\) reaches. We prove \(\hat\Delta(\{q_0\},w)=\hat\delta_N(q_0,w)\) by induction on \(|w|\).</p>
+        <ul>
+          <li><em>Base</em> \(w=\varepsilon\): both sides equal \(\{q_0\}\).</li>
+          <li><em>Step</em> \(w=va\): by the induction hypothesis \(\hat\Delta(\{q_0\},v)=\hat\delta_N(q_0,v)=:S\). Then \(\hat\Delta(\{q_0\},va)=\Delta(S,a)=\bigcup_{q\in S}\delta(q,a)\), which is exactly the set of states \(N\) reaches on \(va\), i.e. \(\hat\delta_N(q_0,va)\).</li>
+        </ul>
+        <p>Finally \(D\) accepts \(w\) iff \(\hat\Delta(\{q_0\},w)\in F'\) iff that reachable set meets \(F\) iff some run of \(N\) on \(w\) ends in \(F\) iff \(N\) accepts \(w\). Hence \(L(D)=L(N)\).</p>
+        <p>For an <span class="term" data-term="epsilon-NFA">ε-NFA</span>, replace each set by its <strong>ε-closure</strong> (all states reachable through ε-edges) in the start state and after every step; the same induction goes through. The DFA has at most \(|2^{Q}|=2^{|Q|}\) states, the source of the exponential blow-up. <span class="qed">∎</span></p>
+      </div>
+    </details>
+
+    <h2>Regular expressions &amp; closure</h2>
+    <p>The regular languages are exactly those describable by <strong>regular expressions</strong>. A regular expression is a pattern built from just four ingredients, each of which is itself a small language:</p>
+    <ul>
+      <li><strong>Symbols (and \(\varepsilon\)).</strong> A single symbol \(a \in \Sigma\) denotes the one-string language \(\{a\}\); \(\varepsilon\) denotes \(\{\varepsilon\}\) (just the empty string). These are the atoms.</li>
+      <li><strong>Concatenation</strong> \(RS\), "this, then that". It glues every string of \(R\) in front of every string of \(S\): \(RS = \{xy : x \in R,\; y \in S\}\). Example: \(ab\) denotes \(\{ab\}\); if \(R=\{a,b\}\) and \(S=\{c\}\) then \(RS=\{ac, bc\}\).</li>
+      <li><strong>Union</strong> \(R \mid S\) (also written \(R \cup S\)), "either/or". It allows a string matching <em>either</em> pattern: \(R \mid S = \{w : w \in R \text{ or } w \in S\}\). Example: \(a \mid b\) denotes \(\{a, b\}\).</li>
+      <li><strong>Kleene star</strong> \(R^{*}\), "zero or more repetitions". It concatenates \(R\) with itself any number of times, including zero: \(R^{*} = \{\varepsilon\} \cup R \cup RR \cup RRR \cup \cdots\). Example: \(a^{*}\) denotes \(\{\varepsilon, a, aa, aaa, \dots\}\), and \((ab)^{*}\) denotes \(\{\varepsilon, ab, abab, \dots\}\).</li>
+    </ul>
+    <p>Combining them gives compact patterns: \((0\mid1)^{*}1\) is "any binary string ending in 1", and \(a^{*}b^{*}\) is "some \(a\)s followed by some \(b\)s". A foundational theorem (Kleene's theorem) says these expressions describe <em>exactly</em> the languages finite automata accept, so they join the equivalence chain above as a fourth view of the regular languages. The conversions are constructive in both directions: <strong>Thompson's construction</strong> turns a regular expression into an ε-NFA (this is where ε-transitions earn their keep, gluing the sub-machines for union, concatenation, and star), and <strong>state elimination</strong> turns any automaton back into a regular expression.</p>
+    <p>The regular languages are also <strong>closed</strong> under union, intersection, complement, concatenation, and star: applying any of these operations to regular languages yields another regular language. That robustness is what makes them the natural "baseline" class.</p>
+
+    <h2>What regular languages <em>cannot</em> do: the pumping lemma</h2>
+    <p>Finite memory has a hard limit. The language \(\{a^n b^n\}\) requires remembering <em>how many</em> \(a\)s you have seen, an unbounded counter, so no fixed number of states can do it. The <strong>pumping lemma</strong> turns this intuition into a rigorous test: a DFA with \(p\) states cannot avoid repeating a state within the first \(p\) steps, and that repeated state is a loop you can traverse any number of times.</p>
+
+    <div class="mathblock lem">
+      <div class="mb-h">Lemma <span class="mb-name">(Pumping Lemma for Regular Languages; HMU §4.1, Thm 4.1)</span></div>
+      <p>If \(L\) is regular, then there is a constant \(p \ge 1\) (the <strong>pumping length</strong>, depending only on \(L\)) such that every string \(w \in L\) with \(|w| \ge p\) can be written as</p>
+      <p style="text-align:center">\[ w = x\,y\,z \]</p>
+      <p>satisfying all three conditions:</p>
+      <ol>
+        <li>\(|xy| \le p\)&nbsp;&nbsp;(the loop occurs early);</li>
+        <li>\(|y| \ge 1\)&nbsp;&nbsp;(the pumped part is non-empty); and</li>
+        <li>\(x\,y^{i}\,z \in L\)&nbsp;&nbsp;for every \(i \ge 0\).</li>
+      </ol>
+    </div>
+
+    <details class="proof">
+      <summary>Show the proof (pigeonhole on states)</summary>
+      <div class="proof-body">
+        <p>Let \(L\) be recognized by a DFA \(M=(Q,\Sigma,\delta,q_0,F)\) with \(p=|Q|\) states. Take any \(w=w_1 w_2\cdots w_n \in L\) with \(n=|w|\ge p\). As \(M\) reads \(w\) it passes through the state sequence</p>
+        <p style="text-align:center">\[ q_0 \xrightarrow{\,w_1\,} q_1 \xrightarrow{\,w_2\,} q_2 \;\cdots\; \xrightarrow{\,w_n\,} q_n, \]</p>
+        <p>where \(q_i\) is the state after reading the first \(i\) symbols. Look at the first \(p+1\) of these states, \(q_0, q_1, \dots, q_p\). They are \(p+1\) states drawn from a set of only \(p\) distinct states, so by the <strong>pigeonhole principle</strong> two of them coincide: \(q_j = q_k\) for some \(0 \le j < k \le p\).</p>
+        <p>Define the split</p>
+        <p style="text-align:center">\[ x = w_1\cdots w_j, \qquad y = w_{j+1}\cdots w_k, \qquad z = w_{k+1}\cdots w_n. \]</p>
+        <p>Then \(|xy| = k \le p\) (condition 1) and \(|y| = k-j \ge 1\) (condition 2). Reading \(y\) takes \(M\) from \(q_j\) back to the identical state \(q_k = q_j\), so \(y\) labels a <em>loop</em>. Traversing that loop \(i\) times instead of once leaves \(M\) in the same state, so reading \(x\,y^{i}\,z\) ends in \(q_n \in F\) for every \(i \ge 0\) (including \(i=0\), which skips the loop). Hence \(x\,y^{i}\,z \in L\) (condition 3). <span class="qed">∎</span></p>
+      </div>
+    </details>
+
+    <p>The lemma is used in <strong>contrapositive</strong> form: if no such \(p\) works, the language is not regular. The standard witness is the counting language from §0.1.</p>
+
+    <details class="proof">
+      <summary>Show: why \(\{a^n b^n\}\) is not regular</summary>
+      <div class="proof-body">
+        <p>Suppose for contradiction that \(L = \{a^n b^n : n \ge 0\}\) is regular, with pumping length \(p\). Choose \(w = a^{p} b^{p} \in L\); then \(|w| = 2p \ge p\), so the lemma applies and \(w = xyz\) with \(|xy| \le p\) and \(|y| \ge 1\).</p>
+        <p>Because \(|xy| \le p\), the prefix \(xy\) lies entirely within the opening block of \(a\)'s, so \(y = a^{t}\) for some \(t \ge 1\). Pumping with \(i = 2\) gives</p>
+        <p style="text-align:center">\[ x y^{2} z = a^{\,p+t}\, b^{\,p}, \]</p>
+        <p>which has more \(a\)'s than \(b\)'s and is therefore <em>not</em> in \(L\), contradicting condition 3. Hence \(L\) is not regular: finite memory genuinely cannot count. <span class="qed">∎</span></p>
+      </div>
+    </details>
+
+    <p>Counting and nesting are exactly where we leave the regular world. The visualizer below shows the stack depth needed to track balanced brackets, a <em>context-free</em> task we formalize in <a href="04-counter-and-dyck.html">§0.4</a>.</p>
+
+    <div data-widget="dyck">
+      <script type="application/json">{ "sample": "(()(()))", "pairs": { "(": ")", "[": "]" } }</script>
+    </div>
+
+    <h2>A different question: how <em>compactly</em> can you describe a regular language?</h2>
+    <p>Membership in a class (is this language regular?) is one question. <strong>Succinctness</strong>, how short a <em>description</em> the language admits, is a separate one, and it is where transformers look surprising. Bergsträßer, Cotterell &amp; Lin (2025) measure expressive power this way and prove that fixed-precision transformers are "remarkably succinct": there are languages a polynomial-size transformer describes whose smallest equivalent <span class="term" data-tip="Linear temporal logic: a logic of time-ordered events, expressively equal to star-free regular languages.">linear temporal logic</span> formula or <span class="term" data-term="LSTM">recurrent network</span> is exponentially larger, and whose smallest equivalent <span class="term" data-term="finite automaton">finite automaton</span> is <em>doubly</em> exponentially larger (Bergsträßer et al., abstract).</p>
+    <p>So a language can be "merely regular," recognizable by some DFA, while the smallest DFA for it is astronomically bigger than a compact transformer that accepts the same strings. This is one concrete sense in which a learned model can act as a <em>compressor</em> of a language (a theme we return to in <a href="08-compression-and-information.html">§0.8</a>). The trade-off is sharp: that same compactness makes basic verification questions, like "does this transformer accept anything?" or "do these two agree?", provably hard, namely <span class="term" data-tip="A complexity class for problems solvable using an exponential amount of memory; problems complete for it are considered intractable.">EXPSPACE</span>-complete (Bergsträßer et al., abstract).</p>
+
+    <div class="callout tip">
+      <div class="ct">Where this lands for neural nets</div>
+      <ul>
+        <li><strong>LSTMs</strong> can implement counters in practice, so they handle regular and some counter languages well (<a href="../part2/e1-rnn-hierarchy.html">E.1</a>, <a href="../part2/f1-chomsky-hierarchy.html">F.1</a>).</li>
+        <li><strong>Transformers</strong> can simulate any DFA with surprisingly few layers via "shortcuts" (<a href="../part2/c1-shortcuts-to-automata.html">C.1</a>), but those shortcuts are brittle and some regular languages (PARITY) remain hard.</li>
+      </ul>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>DFA = \((Q,\Sigma,\delta,q_0,F)\); that NFAs and ε-NFAs add convenience but no power (the subset construction makes them deterministic, at a possible exponential cost in states); the four-way equivalence ε-NFA ≡ NFA ≡ DFA ≡ regular expression (Kleene); regular languages and why finite memory cannot count; and the pumping lemma (stated and proved by pigeonhole on states), with \(\{a^n b^n\}\) as the worked non-regular example. Next: grammars and the full Chomsky hierarchy.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+</body>
+</html>

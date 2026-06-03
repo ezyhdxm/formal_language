@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>0.5 Turing machines &amp; computability</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "foundations/05-turing-machines";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part 0 · Foundations</span>
+    <h1>0.5 Turing machines &amp; computability</h1>
+    <p class="lead">0.3.3 introduced the <span class="term" data-term="Turing machine">Turing machine</span> as the top rung of the Chomsky ladder. This chapter asks the bigger question it opens: what can be computed <em>at all</em>? The answer, the theory of computability, also lets us read one of the most over-claimed sentences in the field: "neural networks are Turing-complete."</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites &amp; where this sits</div>
+      <div class="chips">
+        <a class="chip" href="03c-recursively-enumerable.html">0.3.3 Turing machines &amp; RE</a>
+      </div>
+      <p style="margin:.6em 0 0">This is the ceiling of the "how much memory" axis. The next chapter (<a href="06-circuit-complexity.html">0.6</a>) switches to a <em>different</em> ruler, parallel circuits, that describes a real forward pass far more tightly than "Turing-complete" ever could. Hover any <span class="term" data-tip="Underlined terms show a short definition on hover or keyboard focus.">underlined term</span> for a reminder.</p>
+    </div>
+
+    <h2>One notion of "computable," many machines</h2>
+    <p>The Turing machine is not special because of its tape and head. It is special because <em>every</em> other reasonable definition of "mechanical computation" turns out to compute exactly the same functions. Multi-tape Turing machines, nondeterministic ones, the lambda calculus, ordinary while-programs, and <span class="term" data-term="counter language">counter machines</span> with two or more counters all define the identical class of computable functions (HMU §8.4-8.5). This robustness is the empirical content of the <span class="term" data-term="Church-Turing thesis">Church-Turing thesis</span>:</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Thesis <span class="mb-name">(Church-Turing)</span></div>
+      <p>Anything that can be computed by <em>any</em> effective (mechanical, finite-instruction) procedure can be computed by a Turing machine. "Computable" therefore means "computable by a Turing machine", a definition, not a theorem, but one no proposed model has ever escaped.</p>
+    </div>
+    <p>One consequence matters for us immediately. Because the choice of machine does not change <em>what</em> is computable, results about Turing machines transfer to any equivalent model, including idealized neural networks. The catch, as we will see, is the word "idealized."</p>
+
+    <h2>The universal machine</h2>
+    <p>A <span class="term" data-term="universal Turing machine">universal Turing machine</span> \(U\) takes as input a <em>description</em> of another machine \(M\) together with an input \(w\), and simulates \(M\) on \(w\) (HMU §9.2). \(U\) is a single fixed program that can run any program. This is the theoretical seed of the stored-program computer: code is just data on the tape.</p>
+    <p>Keep this picture in mind: a machine that reads a program from its input and then behaves like that program. When a large language model is handed a grammar or a set of instructions <em>in its prompt</em> and asked to apply them (the setup of RELIC in <a href="03a-context-free-languages.html">0.3.1</a>), it is being asked to act as a universal-machine-like interpreter, a demanding job we will see fixed-depth models do poorly.</p>
+
+    <h2>The wall: undecidability</h2>
+    <p>Recall the recursive/RE split from 0.3.3. A language is <span class="term" data-term="decidable">decidable</span> (recursive) if some machine always halts with the right yes/no answer, and only <span class="term" data-term="semi-decidable">semi-decidable</span> (RE) if the machine may run forever on non-members. The <span class="term" data-term="halting problem">halting problem</span>, "given \(M\) and \(w\), does \(M\) halt on \(w\)?", is the canonical RE-but-undecidable language (HMU §9.2).</p>
+
+    <details class="proof">
+      <summary>Why the halting problem is undecidable (diagonalization, click to expand)</summary>
+      <p>Suppose, for contradiction, a machine \(H(M, w)\) always halts and outputs "halts" or "loops" correctly. Build a machine \(D\) that, on input a description \(\langle M\rangle\), runs \(H(\langle M\rangle, \langle M\rangle)\) and then does the opposite:</p>
+      <pre class="mono-block">D(&lt;M&gt;):
+    if H(&lt;M&gt;, &lt;M&gt;) says "halts":  loop forever
+    else:                           halt</pre>
+      <p>Now ask: does \(D\) halt on its own description \(\langle D\rangle\)?</p>
+      <ul>
+        <li>If \(D(\langle D\rangle)\) halts, then \(H(\langle D\rangle,\langle D\rangle)\) said "halts", so by construction \(D\) loops forever, a contradiction.</li>
+        <li>If \(D(\langle D\rangle)\) loops, then \(H\) said "loops", so by construction \(D\) halts, again a contradiction.</li>
+      </ul>
+      <p>Either way we contradict the assumption that \(H\) exists. So no such \(H\) can exist: halting is undecidable. <span class="qed">∎</span></p>
+    </details>
+
+    <p>Undecidability spreads by <span class="term" data-term="reduction">reduction</span>. If you can transform every instance of the (undecidable) halting problem into an instance of some problem \(B\), then a decider for \(B\) would yield a decider for halting, which is impossible, so \(B\) is undecidable too. This single technique shows an enormous range of "does this program ever…?" questions to be unsolvable.</p>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Rice: every non-trivial semantic property is undecidable)</span></div>
+      <p>Let \(P\) be a property of the <em>language</em> a Turing machine recognizes, and call \(P\) <strong>non-trivial</strong> if some recognizable language has \(P\) and some does not. Then <span class="term" data-term="Rice's theorem">deciding \(P\)</span>, i.e. \(\{\langle M\rangle : L(M)\text{ has }P\}\), is undecidable. "Does this program compute the all-zero function?", "do these two programs agree on every input?", "does it ever output 7?", all undecidable.</p>
+    </div>
+
+    <details class="proof">
+      <summary>Show the proof (reduce the halting problem to deciding \(P\))</summary>
+      <div class="proof-body">
+        <p>Assume, without loss of generality, that the empty language \(\varnothing\) does <em>not</em> have property \(P\) (if it does, run the whole argument on the complementary property \(\neg P\), which is decidable iff \(P\) is). Since \(P\) is non-trivial, some recognizable language <em>does</em> have \(P\); fix a machine \(M_P\) with \(L(M_P)\) having property \(P\).</p>
+        <p>Suppose for contradiction that some decider \(R\) decides \(P\): given \(\langle M\rangle\), \(R\) halts and says whether \(L(M)\) has \(P\). We use \(R\) to decide the (undecidable) <span class="term" data-term="halting problem">halting problem</span>. Given an instance \((M, w)\), build a new machine \(M'\) that, on any input \(x\):</p>
+        <pre class="mono-block">M'(x):
+    1. simulate M on w        (ignoring x)
+    2. if that halts, then simulate M_P on x
+       and accept x iff M_P accepts x</pre>
+        <p>Now reason about \(L(M')\):</p>
+        <ul>
+          <li>If \(M\) <strong>halts</strong> on \(w\): step 1 finishes for every \(x\), so \(M'\) accepts exactly when \(M_P\) does, giving \(L(M') = L(M_P)\), which <em>has</em> property \(P\).</li>
+          <li>If \(M\) <strong>does not halt</strong> on \(w\): step 1 loops forever for every \(x\), so \(M'\) accepts nothing, giving \(L(M') = \varnothing\), which does <em>not</em> have \(P\).</li>
+        </ul>
+        <p>Therefore \(R(\langle M'\rangle)\) returns "has \(P\)" exactly when \(M\) halts on \(w\). Since \(M'\) is constructed algorithmically from \((M,w)\), this would decide halting, a contradiction. So no decider \(R\) exists, and \(P\) is undecidable. <span class="qed">∎</span></p>
+      </div>
+    </details>
+
+    <p>There is an important escape hatch, and it is exactly why analyzing real networks is not hopeless. Rice's theorem is about <em>arbitrary</em> programs with unbounded resources. A fixed-precision, fixed-size network is a <em>finite</em> object, so questions about it are decidable in principle, just possibly very expensive. Bergsträßer et al. (2025) make this precise for transformers: emptiness and equivalence are decidable but <span class="term" data-tip="A complexity class for problems needing an exponential amount of memory; complete problems are considered intractable.">EXPSPACE</span>-complete (see <a href="02-regular-languages-and-automata.html">0.2</a>). Finiteness buys decidability; it does not buy tractability.</p>
+
+    <h2>Computation you cannot predict by formula</h2>
+    <p>Undecidability is not an abstract worry; it shows up in three-line programs. The Collatz process below is dead simple, yet whether it halts for <em>every</em> starting value is an open mathematical problem. Watching it is a good intuition pump for why no formula can shortcut "will this halt?"</p>
+
+    <div class="widget" id="collatz">
+      <div class="wtitle">🪃 Collatz: simple rule, unpredictable runtime</div>
+      <div class="whelp">Rule: if n is even, n → n/2; if odd, n → 3n+1. Stop at 1. Try a few starting values, the step count jumps around with no obvious pattern.</div>
+      <div class="controls">
+        <input id="czIn" type="text" value="27" size="10" aria-label="starting value">
+        <button class="primary" id="czGo">Run ▶</button>
+        <button id="cz6">6</button>
+        <button id="cz27">27</button>
+        <button id="cz97">97</button>
+      </div>
+      <div id="czOut" class="readout"></div>
+      <div id="czChart" class="svg-wrap"></div>
+    </div>
+
+    <h2>What "Turing-complete" really means for neural nets</h2>
+    <p>Several celebrated results say neural networks are <span class="term" data-term="Turing-complete">Turing-complete</span>:</p>
+    <ul>
+      <li><strong>RNNs.</strong> Siegelmann &amp; Sontag (1992) showed a recurrent network with rational weights of <em>unbounded precision</em>, run for an <em>unbounded number of steps</em>, can simulate any Turing machine.</li>
+      <li><strong>Transformers.</strong> Pérez et al. (2019, 2021) showed encoder-decoder transformers are Turing-complete under similar idealizations (arbitrary precision, unbounded decoding steps).</li>
+    </ul>
+    <p>These are true and elegant, and almost always mis-cited. Delétang et al. (2023, §2) put the fine print bluntly: such results "are impractical as they rely on an unbounded number of recurrent steps and on arbitrary numerical precision." Strip away either idealization and the picture changes completely:</p>
+    <div class="callout warn">
+      <div class="ct">⚠ Two idealizations doing all the work</div>
+      <ul>
+        <li><strong>Unbounded steps.</strong> A Turing machine may take as many steps as it likes. A transformer's forward pass has a <em>fixed</em> number of layers regardless of input length, there is no "run until done."</li>
+        <li><strong>Unbounded precision.</strong> The constructions store a whole tape inside the infinitely-many digits of a single real number. Real hardware uses 16 or 32 bits.</li>
+      </ul>
+      <p>With realistic (finite, low) precision and a fixed depth, a single forward pass is not Turing-complete; it is bounded by the parallel circuit class <span class="term" data-term="TC0">\(\mathsf{TC}^0\)</span> (Chapter <a href="06-circuit-complexity.html">0.6</a>). "Turing-complete" describes a limit object, not the model you train.</p>
+    </div>
+
+    <h2>How practice claws some power back: serial steps</h2>
+    <p>The honest version of the idealization, "unbounded steps", has a real-world echo: <span class="term" data-term="chain of thought">chain of thought</span>. When a decoder emits intermediate tokens and feeds them back in, each token is another round of computation whose result is written to the context, much as a Turing machine writes to its tape. Merrill &amp; Sabharwal (2024) prove this rigorously: with enough intermediate decoding steps, a transformer's expressive power climbs out of \(\mathsf{TC}^0\) toward Turing-machine-like computation (developed in <a href="../part2/d3-chain-of-thought.html">D.3</a>). So the two views reconcile: a <em>single pass</em> is weak (0.6), but an autoregressive model that is allowed to think for a number of steps that grows with the problem recovers serial computation, the practical shadow of the Turing-completeness theorems.</p>
+
+    <p>The whole apparent contradiction collapses once you ask the only two questions that matter, <em>how many serial steps?</em> and <em>how much precision?</em> The same "transformer" names three very different objects:</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>which "transformer"</th><th>serial steps</th><th>precision</th><th>resulting power</th></tr></thead>
+        <tbody>
+          <tr><td>fixed model, single forward pass</td><td>constant (the depth)</td><td>bounded (log)</td><td>\(\subseteq \mathsf{TC}^0\); fails \(a^n b^n c^n\) length-gen</td></tr>
+          <tr><td>+ chain of thought of length \(t(n)\)</td><td>grows with \(t(n)\)</td><td>bounded</td><td>climbs the hierarchy as \(t\) grows</td></tr>
+          <tr><td>idealized model (Pérez; Siegelmann &amp; Sontag)</td><td>unbounded</td><td>unbounded</td><td>Turing-complete</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The Turing-completeness theorems live in the bottom row; the "can't do context-sensitive" results live in the top row; chain of thought is the bridge between them. They never actually disagree.</p>
+
+    <div class="callout tip">
+      <div class="ct">The one-line takeaway</div>
+      <p>"Turing-complete" is a statement about an idealized limit (infinite precision, unbounded steps). The model that runs on your GPU is a finite object, decidable to analyze but bounded per forward pass; its route back to general computation is serial, through decoding steps, not through the single pass.</p>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>The Church-Turing thesis and why "computable" is model-independent; the universal machine and its echo in in-context program-following; the halting problem and its diagonalization proof; how reductions and Rice's theorem spread undecidability; why finiteness makes real networks decidable (but not cheap) to analyze; and, crucially, why neural "Turing-completeness" rests on idealizations that a fixed forward pass does not meet, with chain-of-thought as the practical way the lost serial power returns.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      function collatz(n) {
+        var seq = [n], guard = 0;
+        while (n !== 1 && guard++ < 100000) { n = (n % 2 === 0) ? n / 2 : 3 * n + 1; seq.push(n); }
+        return seq;
+      }
+      var out = document.getElementById("czOut");
+      var chart = document.getElementById("czChart");
+      function run() {
+        var n = parseInt(document.getElementById("czIn").value, 10);
+        if (!Number.isFinite(n) || n < 1) { out.textContent = "Enter a positive integer."; chart.innerHTML = ""; return; }
+        var seq = collatz(n);
+        var peak = Math.max.apply(null, seq);
+        out.innerHTML = "Start <b>" + n + "</b> &nbsp;·&nbsp; steps to reach 1: <b>" + (seq.length - 1) +
+          "</b> &nbsp;·&nbsp; highest value reached: <b>" + peak + "</b>";
+        // line chart
+        var W = Math.max(360, seq.length * 7), H = 180, pad = 24;
+        var maxv = peak, n2 = seq.length;
+        var svgns = "http://www.w3.org/2000/svg";
+        var s = document.createElementNS(svgns, "svg");
+        s.setAttribute("viewBox", "0 0 " + W + " " + H);
+        s.setAttribute("width", Math.min(W, 720));
+        var pts = seq.map(function (v, i) {
+          var x = pad + i * (W - 2 * pad) / Math.max(1, n2 - 1);
+          var y = H - pad - (v / maxv) * (H - 2 * pad);
+          return x.toFixed(1) + "," + y.toFixed(1);
+        }).join(" ");
+        var pl = document.createElementNS(svgns, "polyline");
+        pl.setAttribute("points", pts); pl.setAttribute("fill", "none");
+        pl.setAttribute("stroke", "var(--accent)"); pl.setAttribute("stroke-width", "2");
+        s.appendChild(pl);
+        chart.innerHTML = ""; chart.appendChild(s);
+      }
+      document.getElementById("czGo").onclick = run;
+      [["cz6", "6"], ["cz27", "27"], ["cz97", "97"]].forEach(function (p) {
+        document.getElementById(p[0]).onclick = function () { document.getElementById("czIn").value = p[1]; run(); };
+      });
+      run();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F.4 The limits of compositionality</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/f4-compositionality-limits";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread F</span>
+    <h1>F.4 The limits of compositionality</h1>
+    <p class="lead">A model that multiplies two-digit numbers should, if it has learned the algorithm, multiply five-digit ones. Dziri et al. show it usually has not: by casting multi-step tasks as <em>computation graphs</em>, they find transformers solve them by matching memorized subgraphs, and accuracy falls off a cliff as the graph grows.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2305.18654 · source slug <code>dziri_faith_and_fate</code> · Dziri et al., NeurIPS 2023 (Allen Institute for AI / UW)</div>
+      <p class="claim">Across multi-digit multiplication, logic-grid puzzles and a dynamic-programming task, transformer LLMs reduce multi-step compositional reasoning to linearized subgraph matching rather than learning systematic procedures. Accuracy collapses as the computation graph deepens or widens, and exhaustive fine-tuning does not fix out-of-distribution generalization.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2305.18654" target="_blank" rel="noopener">arXiv 2305.18654</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+        <a class="chip" href="f2-length-generalization.html">F.2 What algorithms can transformers learn?</a>
+        <a class="chip" href="d3-chain-of-thought.html">D.3 Chain-of-thought</a>
+        <a class="chip" href="../part4/41-empirical-turn.html">4.1 The empirical turn</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Large models look like they reason: they pass bar exams and write code, yet fail at \(3\times3\)-digit multiplication that a child can do by rote. Is that gap incidental, fixable with more data, or a structural fact about how transformers compute? This paper turns the question into something measurable. If "reasoning" means composing reliable sub-steps into a correct whole, then we can draw the dependency structure of a problem explicitly and watch exactly where the model stops composing and starts pattern-matching.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/f4-compgraph.png" alt="Transformation of an algorithm into its computation graph, with nodes for intermediate computations and edges for dependencies.">
+      <figcaption><span class="figsrc">Figure 1 · Dziri et al., NeurIPS 2023 · <a href="https://arxiv.org/abs/2305.18654" target="_blank" rel="noopener">arXiv:2305.18654</a></span> Any step-by-step algorithm \(A\) on input \(x\) unrolls into a computation graph \(G_A(x)\): nodes are intermediate results, edges are data dependencies. Graph depth and width give a principled measure of a problem's compositional complexity.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>Three representative tasks, each demanding decompose-then-recombine reasoning:</p>
+    <ul>
+      <li><strong>Multi-digit multiplication</strong>, \(N\)-by-\(M\) digits, the prototypical arithmetic algorithm. Example: <code>35 &times; 12</code> &rarr; <code>420</code>; the \(3\times3\)-digit version is already where GPT-4-class models start to fail.</li>
+      <li><strong>Logic-grid (Einstein) puzzles</strong>, constraint satisfaction over entities and attributes. Example: from clues like "the person in house 1 owns a cat" and "the dog is immediately right of the cat", fill the grid assigning each pet/drink/color to a house.</li>
+      <li><strong>A dynamic-programming problem</strong>, where a correct answer requires reusing sub-solutions. Their task is max-weight non-adjacent subsequence: on input <code>3 2 7 10</code> the answer is <code>13</code> (pick 3 and 10, never two neighbors).</li>
+    </ul>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(computation graph \(G_A(x)\))</span></div>
+      <p>For an algorithm \(A\) and input \(x\), the computation graph has one node per elementary intermediate result and an edge wherever one result feeds another. Its <em>depth</em> (longest dependency chain) and <em>width</em> (parallel sub-results) quantify how compositional the instance is. The framework lets the authors dial complexity precisely and ask how accuracy depends on it.</p>
+    </div>
+
+    <h2>3 · The key idea: subgraph matching, not algorithm</h2>
+    <p>By comparing model outputs and intermediate steps against the true graph, the paper reaches a sharp diagnosis.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Finding <span class="mb-name">(Dziri et al. 2023)</span></div>
+      <ul>
+        <li><strong>Collapse with complexity.</strong> Accuracy degrades rapidly as graph depth/width grow. Off-the-shelf GPT-4-class models score only around \(55\text{-}59\%\) on \(3\times3\)-digit multiplication, and near zero as digits increase.</li>
+        <li><strong>Memorized subgraphs.</strong> Examples are far likelier to be solved correctly when their full computation subgraph (or large pieces of it) appeared frequently in training. The model is doing <span class="term" data-tip="Solving a problem by recalling and stitching together intermediate-result patterns seen in training, rather than executing the general algorithm step by step.">linearized subgraph matching</span>, not running the algorithm.</li>
+        <li><strong>Fine-tuning does not rescue it.</strong> Even exhaustively training on a task up to some size, and training well past the overfitting point, fails to generalize to larger instances. In-distribution accuracy can be high while out-of-distribution accuracy stays poor.</li>
+        <li><strong>Theory.</strong> An abstract argument on autoregressive generation shows expected accuracy decays quickly with the number of dependent steps: a single early slip propagates, so error compounds with complexity.</li>
+      </ul>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(the headline numbers)</span></div>
+      <p>Zero-shot on \(3\)-digit by \(3\)-digit multiplication, off-the-shelf ChatGPT scores \(55\%\) and GPT-4 scores \(59\%\); accuracy falls toward zero as the operands grow, and the same collapse tracks the computation graph's average parallelism, not just its raw size.</p>
+      <p>Fine-tuning does not rescue it. The authors exhaustively fine-tune GPT-3 on roughly \(1.8\)M multiplication examples, \(142\)K dynamic-programming examples, and \(41\)K puzzle examples (including question-plus-scratchpad formats that spell out every step). The models reach near-perfect accuracy in-distribution but collapse on larger, out-of-distribution instances, so even saturating the task with data and explicit reasoning steps does not teach the general algorithm.</p>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(why this is the empirical face of Thread A)</span></div>
+      <p>Thread A proves, from circuit complexity, that fixed-depth transformers cannot run arbitrarily long serial computations in a single forward pass. "Subgraph matching instead of the algorithm" is what that ceiling looks like from the outside: the network leans on parallel pattern recall because it cannot serialize. Chain-of-thought (<a href="d3-chain-of-thought.html">D.3</a>) is the prescribed escape, it externalizes the graph onto the output tape so each node is computed in its own step.</p>
+    </div>
+
+    <h3>See it: the computation graph of \(N\times M\) multiplication</h3>
+    <p>The grade-school algorithm's graph has a partial product for every pair of digits, plus a cascade of carries and additions. Grow the operands and the node count, the number of dependent steps that must all be right, grows multiplicatively, which is why accuracy falls so fast.</p>
+    <div class="widget" id="cg">
+      <div class="wtitle">🧮 Computation-graph size vs. operand digits</div>
+      <div class="whelp">Single-digit products plus the additions/carries that combine them. A schematic accuracy curve assumes each elementary node is right with probability p, independently.</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">N digits: <input id="cgN" type="range" min="1" max="6" value="3"><span id="cgNv" style="font-family:var(--mono)">3</span></label>
+        <label style="font-family:var(--sans);font-size:.85rem">M digits: <input id="cgM" type="range" min="1" max="6" value="3"><span id="cgMv" style="font-family:var(--mono)">3</span></label>
+        <label style="font-family:var(--sans);font-size:.85rem">per-step p: <input id="cgP" type="range" min="90" max="100" value="98"><span id="cgPv" style="font-family:var(--mono)">.98</span></label>
+      </div>
+      <div id="cgOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not "transformers cannot reason".</strong> They reason well when the computation graph is shallow or its subgraphs are familiar; the claim is about scaling with compositional complexity.</li>
+      <li><strong>Not a verdict on chain-of-thought.</strong> The collapse is for answers produced without externalizing steps; explicit scratchpads change the picture (<a href="d3-chain-of-thought.html">D.3</a>).</li>
+      <li><strong>Not architecture-specific magic.</strong> The computation-graph framing is general; the diagnosis is about how these models are trained and what they can do in a bounded forward pass, not a quirk of one model.</li>
+      <li><strong>Subgraph frequency is evidence, not full mechanism.</strong> It is a strong correlation backed by a propagation argument, not a circuit-level reverse engineering (for that, see Thread H).</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Length / size generalization.</strong> The OOD-by-size failure is the same wall studied in <a href="f2-length-generalization.html">F.2</a> and on the empirical map of <a href="f1-chomsky-hierarchy.html">F.1</a>.</li>
+      <li><strong>Depth ceiling.</strong> The structural cause is the bounded serial depth of Threads A and D; CoT (<a href="d3-chain-of-thought.html">D.3</a>) is the serial-compute remedy.</li>
+      <li><strong>Empirical playbook.</strong> A model case study for measuring scaling of accuracy with task complexity (<a href="../part4/41-empirical-turn.html">4.1</a>, <a href="../part4/42-tasks-and-data.html">4.2</a>).</li>
+      <li><strong>A sharp instance: counting.</strong> The simplest version of this collapse, counting tokens, has a precise width threshold and tokenizer dependence in <a href="f6-counting.html">F.6</a>.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Cast multi-step tasks as computation graphs and transformers' "reasoning" reveals itself as linearized subgraph matching: they succeed on shallow graphs and familiar subgraphs but collapse as depth/width grow, and fine-tuning does not buy out-of-distribution generalization. This is the empirical signature of the bounded-serial-depth limit, and the reason chain-of-thought, which externalizes the graph, helps.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var N = document.getElementById("cgN"), M = document.getElementById("cgM"), P = document.getElementById("cgP");
+      var Nv = document.getElementById("cgNv"), Mv = document.getElementById("cgMv"), Pv = document.getElementById("cgPv");
+      var out = document.getElementById("cgOut");
+      function render() {
+        var n = +N.value, m = +M.value, p = +P.value / 100;
+        Nv.textContent = n; Mv.textContent = m; Pv.textContent = "." + P.value;
+        var products = n * m;            // single-digit partial products
+        var adds = Math.max(0, (m - 1)) * (n + m) + n + m;  // rough cascade of additions + carries
+        var nodes = products + adds;
+        var acc = Math.pow(p, nodes);
+        var bar = Math.max(1, Math.round(acc * 200));
+        out.innerHTML =
+          "<div style='font-family:var(--sans);font-size:.86rem;line-height:1.7'>" +
+          "<div>" + n + "×" + m + " digits → <strong>" + products + "</strong> single-digit products + ≈<strong>" + adds + "</strong> add/carry nodes = <strong>" + nodes + "</strong> dependent steps</div>" +
+          "<div style='margin-top:8px;display:flex;align-items:center;gap:10px'>" +
+          "<span style='font-family:var(--mono);font-size:.8rem'>P(all correct)</span>" +
+          "<div style='flex:0 0 200px;height:14px;background:var(--bg);border-radius:7px;overflow:hidden'><div style='height:100%;width:" + bar + "px;background:" + (acc > .5 ? "var(--accent)" : "#dc2626") + "'></div></div>" +
+          "<span style='font-family:var(--mono);font-size:.82rem;color:var(--text-soft)'>" + (acc * 100).toFixed(1) + "%</span></div>" +
+          "<div style='color:var(--muted);font-size:.8rem;margin-top:6px'>Even at p = ." + P.value + " per node, accuracy decays geometrically in the number of dependent steps, the compounding the paper observes empirically and argues for theoretically.</div>" +
+          "</div>";
+      }
+      [N, M, P].forEach(function (s) { s.oninput = render; });
+      render();
+    })();
+  </script>
+</body>
+</html>

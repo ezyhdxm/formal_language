@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4.3 Training techniques that decide success</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part4/43-training-techniques";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part IV · The empirical playbook</span>
+    <h1>4.3 Training techniques that decide success</h1>
+    <p class="lead">Expressivity says a solution exists somewhere in weight space. Whether stochastic gradient descent <em>finds</em> it, and whether the solution it finds <em>extrapolates</em>, is decided by a handful of unglamorous knobs: the positional encoding, the data schedule, the use of a scratchpad, and the regularizer. This chapter collects the techniques that repeatedly flip a result from "fails" to "works."</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="41-empirical-turn.html">4.1 The empirical turn</a>
+        <a class="chip" href="42-tasks-and-data.html">4.2 Tasks &amp; data</a>
+        <a class="chip" href="../foundations/07-logic-descriptive-complexity.html">0.7 RASP / C-RASP</a>
+      </div>
+    </div>
+
+    <h2>Positional encodings: the single biggest lever for length</h2>
+    <p>A decoder-only transformer has no inherent notion of order; position is injected. The choice of <em>how</em> turns out to dominate length generalization on algorithmic tasks.</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Scheme</th><th>Idea</th><th>Length-gen behavior</th></tr></thead>
+        <tbody>
+          <tr><td>Absolute (sinusoidal / learned)</td><td>add a vector that depends on the absolute index</td><td>poor: index \(M>N\) is unseen, out-of-distribution</td></tr>
+          <tr><td>Relative (T5, Shaw)</td><td>bias attention by \(i-j\)</td><td>better, but large gaps are still unseen</td></tr>
+          <tr><td>RoPE / ALiBi</td><td>rotate / linearly bias by distance</td><td>good for fluency, still weak on strict algorithmic extrapolation</td></tr>
+          <tr><td>NoPE</td><td>no explicit position at all (causal mask only)</td><td>often <em>best</em> in decoder-only reasoning tasks (Kazemnejad et al. 2023)</td></tr>
+          <tr><td>Randomized PE</td><td>sample positions from a much larger range each step</td><td>strong: test positions stay in-distribution (Ruoss et al. 2023)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Finding <span class="mb-name">(the out-of-distribution position failure; Ruoss et al. 2023)</span></div>
+      <p>Train on lengths up to \(N\) and the model only ever sees position indices \(0,\dots,N-1\). At test length \(M>N\), positions \(N,\dots,M-1\) are literally inputs the network never encountered, so even a correct algorithm breaks. The fix is to make the <em>set</em> of position values seen in training already cover the test range.</p>
+    </div>
+
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(randomized positional encoding)</span></div>
+      <p>Fix a large budget \(L \gg M\). Each training step, for a sequence of length \(n\), sample indices \(I=\{i_1<i_2<\dots<i_n\}\) uniformly from \(\{1,\dots,L\}\) and feed token \(j\) the encoding of \(i_j\). The network learns to use <em>order</em>, not specific index values, so any in-range test position is familiar.</p>
+    </div>
+
+    <h2>See it: randomized vs. absolute positions</h2>
+    <p>The number line is the budget \(\{0,\dots,L-1\}\). "Absolute" always uses the first \(n\) slots, so a longer test sequence runs off the trained region (shown in red). "Randomized" scatters the same \(n\) tokens across the whole budget, so every slot is seen across training and test stays in-distribution.</p>
+    <div class="widget" id="rpe">
+      <div class="wtitle">📏 Positional-encoding coverage</div>
+      <div class="whelp">Blue = positions this sequence uses. Grey = within trained range. Red = never seen in training (only happens for absolute at test length).</div>
+      <div class="controls">
+        <label style="font-size:.85rem">budget L=<input id="rpeL" type="number" value="24" min="8" max="40" style="width:54px"></label>
+        <label style="font-size:.85rem">train cap N=<input id="rpeN" type="number" value="8" min="3" max="20" style="width:54px"></label>
+        <label style="font-size:.85rem">test len M=<input id="rpeM" type="number" value="14" min="3" max="40" style="width:54px"></label>
+        <button id="rpeGo">Resample</button>
+      </div>
+      <div id="rpeOut"></div>
+    </div>
+
+    <h2>Curriculum and data scheduling</h2>
+    <p>How lengths are presented during training matters as much as which positions are encoded.</p>
+    <ul>
+      <li><strong>Mix lengths every batch.</strong> The "sample a length, then a string" recipe (<a href="42-tasks-and-data.html">4.2</a>) keeps short and long examples interleaved, which stabilizes the position statistics randomized PE relies on.</li>
+      <li><strong>Easy-to-hard curricula</strong> help on some algorithmic tasks (small moduli first, then larger), but can also lock in shortcuts; treat curriculum as a hyperparameter to ablate, not a free win.</li>
+      <li><strong>Input formatting</strong> is a real lever: reversing the digits of a sum, or inserting index markers, shortens the alignment the model must learn and is often the difference between extrapolation and failure (Kazemnejad et al.; the arithmetic-formatting literature).</li>
+    </ul>
+
+    <h2>Scratchpad / chain-of-thought as a training signal</h2>
+    <p>Letting the model emit intermediate steps before the answer adds serial computation (the theory is in <a href="../foundations/03c-recursively-enumerable.html">0.3.3</a> and the CoT expressivity result). As a <em>training technique</em> it supplies intermediate supervision, but Kazemnejad et al. (2023) show it is not a panacea: scratchpad helps only when its <strong>format</strong> aligns with the computation, and a poorly chosen format can hurt. Design the trace, do not just bolt one on.</p>
+
+    <h2>Regularization, and the long game of grokking</h2>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(grokking; Power et al. 2022)</span></div>
+      <p>On small algorithmic datasets a transformer can reach 100% <em>training</em> accuracy almost immediately while test accuracy stays at chance, then jump to near-perfect generalization thousands of steps later. The delay is controlled by regularization: <strong>weight decay</strong> sharply shortens it, and the train/test gap widens or closes with dataset fraction. Practical upshot: do not stop at convergence of the training loss, and tune weight decay deliberately.</p>
+    </div>
+    <p>The same "late generalization" appears structurally: Murty et al. (2023) find that vanilla transformers <em>structurally grok</em>, hierarchical (depth) generalization emerges long after in-distribution accuracy saturates, so an early-stopped model looks worse than the same run trained much longer.</p>
+
+    <h2>Choosing representations with RASP-L</h2>
+    <p>Zhou et al. (2024) give a predictive design rule: a transformer tends to length-generalize on a task exactly when the task has a <em>short, simple</em> program in <span class="term" data-term="RASP">RASP-L</span> (a length-agnostic RASP). The technique is to <em>reformulate</em> the task so its RASP-L program is short, for example by changing the I/O format, which is why digit-reversal and index hints help addition. The <a href="../foundations/07-logic-descriptive-complexity.html">0.7</a> C-RASP depth result is the same lesson from the architecture side: shorter program, fewer layers, better extrapolation.</p>
+
+    <h2>The cheat-sheet</h2>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Technique</th><th>What it fixes</th><th>Source</th></tr></thead>
+        <tbody>
+          <tr><td>Randomized positional encoding</td><td>OOD positions at test length</td><td>Ruoss et al. 2023</td></tr>
+          <tr><td>NoPE (drop explicit PE)</td><td>PE-induced extrapolation failure in decoders</td><td>Kazemnejad et al. 2023</td></tr>
+          <tr><td>Relative position + correct val split + EOS handling</td><td>compositional-generalization underperformance</td><td>Csordás et al. 2021</td></tr>
+          <tr><td>Weight decay / longer training</td><td>grokking delay; premature early stopping</td><td>Power 2022; Murty 2023</td></tr>
+          <tr><td>Scratchpad with task-aligned format</td><td>missing serial steps (but format-sensitive)</td><td>Kazemnejad et al. 2023</td></tr>
+          <tr><td>I/O reformatting to shorten the RASP-L program</td><td>poor length generalization</td><td>Zhou et al. 2024</td></tr>
+          <tr><td>Mix lengths per batch</td><td>unstable position statistics</td><td>Delétang 2023; Ruoss 2023</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Why positional encoding is the dominant length-generalization lever (the OOD-position failure, randomized PE, and NoPE); how length-mixing curricula and input formatting reshape what SGD learns; scratchpad as format-sensitive intermediate supervision; weight decay and training horizon as the controls behind (structural) grokking; and the RASP-L rule for choosing representations. Next: <a href="44-analysis-methods.html">4.4</a>, how to find out what the trained model actually did.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var Lin = document.getElementById("rpeL"), Nin = document.getElementById("rpeN"), Min = document.getElementById("rpeM");
+      var out = document.getElementById("rpeOut"), go = document.getElementById("rpeGo");
+      function sampleSorted(L, k) {
+        var pool = []; for (var i = 0; i < L; i++) pool.push(i);
+        for (var i = pool.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
+        return pool.slice(0, k).sort(function (a, b) { return a - b; });
+      }
+      function lineFor(L, N, used, withRedBeyondN) {
+        var cells = "";
+        for (var p = 0; p < L; p++) {
+          var on = used.indexOf(p) !== -1;
+          var beyond = p >= N;
+          var bg = "var(--bg)", col = "var(--muted)", bd = "var(--border)";
+          if (on && withRedBeyondN && beyond) { bg = "#fee2e2"; col = "#b91c1c"; bd = "#f87171"; }
+          else if (on) { bg = "var(--accent)"; col = "#fff"; bd = "var(--accent)"; }
+          else if (beyond) { bg = "var(--bg)"; col = "var(--muted)"; }
+          cells += "<div style='min-width:20px;height:24px;display:flex;align-items:center;justify-content:center;" +
+            "font-family:var(--mono);font-size:.66rem;border:1px solid " + bd + ";border-radius:5px;background:" + bg + ";color:" + col + "'>" + p + "</div>";
+        }
+        return "<div style='display:flex;gap:3px;flex-wrap:wrap;margin:4px 0 12px'>" + cells + "</div>";
+      }
+      function render() {
+        var L = Math.max(8, Math.min(40, parseInt(Lin.value, 10) || 24));
+        var N = Math.max(3, Math.min(L, parseInt(Nin.value, 10) || 8));
+        var M = Math.max(3, Math.min(L, parseInt(Min.value, 10) || 14));
+        var absTrain = []; for (var i = 0; i < N; i++) absTrain.push(i);
+        var absTest = []; for (var i = 0; i < M; i++) absTest.push(i);
+        var rndTrain = sampleSorted(L, N);
+        var rndTest = sampleSorted(L, M);
+        out.innerHTML =
+          "<div style='font-family:var(--sans);font-size:.82rem;font-weight:700;margin-bottom:2px'>Absolute PE</div>" +
+          "<div style='font-size:.78rem;color:var(--muted)'>train sequence (len " + N + "): uses slots 0.." + (N - 1) + "</div>" + lineFor(L, N, absTrain, false) +
+          "<div style='font-size:.78rem;color:var(--muted)'>test sequence (len " + M + "): slots &ge; " + N + " were never trained &rarr;</div>" + lineFor(L, N, absTest, true) +
+          "<div style='font-family:var(--sans);font-size:.82rem;font-weight:700;margin:8px 0 2px'>Randomized PE (budget L=" + L + ")</div>" +
+          "<div style='font-size:.78rem;color:var(--muted)'>train sequence (len " + N + "): scattered ordered subset</div>" + lineFor(L, L, rndTrain, false) +
+          "<div style='font-size:.78rem;color:var(--muted)'>test sequence (len " + M + "): still inside the seen range</div>" + lineFor(L, L, rndTest, false);
+      }
+      go.onclick = render; [Lin, Nin, Min].forEach(function (e) { e.onchange = render; });
+      render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>B.4 Programming transformers (RASP)</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/b4-rasp";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread B</span>
+    <h1>B.4 Programming transformers (RASP)</h1>
+    <p class="lead">Upper bounds say what a transformer cannot do. RASP says what it can, constructively. It is a tiny language whose two real operations, <code>select</code> and <code>aggregate</code>, compile directly onto attention, so any algorithm you can write in it is one a transformer can implement. Tracr then turns the program into actual weights.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2106.06981 (RASP) · 2301.05062 (Tracr) · slugs <code>weiss_thinking_like_transformers</code>, <code>lindner_tracr</code> · Weiss, Goldberg &amp; Yahav, ICML 2021 · Lindner et al., NeurIPS 2023 (DeepMind)</div>
+      <p class="claim">RASP is a programming language whose primitives, elementwise maps, <code>select</code> (build an attention pattern), and <code>aggregate</code> (average values under it), correspond one-to-one to the operations of a transformer layer. A RASP program is therefore a human-readable witness that a transformer can compute a function, and it predicts how many heads and layers are needed. Tracr compiles RASP into concrete weights with a known ground-truth mechanism.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2106.06981" target="_blank" rel="noopener">arXiv 2106.06981 (RASP)</a>
+        <a class="chip" href="https://arxiv.org/abs/2301.05062" target="_blank" rel="noopener">arXiv 2301.05062 (Tracr)</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The transformer</a>
+        <a class="chip" href="../foundations/07-logic-descriptive-complexity.html">0.7 RASP &amp; C-RASP</a>
+        <a class="chip" href="b5-transformer-programs.html">B.5 Learned programs</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>The expressivity chapters are mostly upper bounds, statements of the form "no transformer can...". RASP flips the polarity. It gives a concrete, readable way to <em>exhibit</em> an algorithm and certify that a transformer can run it, which is how you build intuition for what attention is actually for. It also reframes interpretability: instead of asking "what is this head doing?", you ask "what RASP program would produce these heads?". And its length-generalizing fragment, RASP-L, predicts which tasks extrapolate (<a href="f2-length-generalization.html">F.2</a>).</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/b4-rasp.png" alt="Visualization of the RASP select and aggregate operations forming an attention pattern and averaging values under it.">
+      <figcaption><span class="figsrc">Figure 2 · Weiss, Goldberg &amp; Yahav, ICML 2021 · <a href="https://arxiv.org/abs/2106.06981" target="_blank" rel="noopener">arXiv:2106.06981</a></span> <code>select</code> builds a boolean pattern of which positions attend to which (left); <code>aggregate</code> averages the chosen values (right). Together they are one attention head.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>RASP values are sequences indexed by position. Two primitive sequences, <code>tokens</code> (the input symbols) and <code>indices</code> (\(0,1,\dots,n-1\)), seed everything. There are three kinds of operation:</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(the RASP core)</span></div>
+      <ul>
+        <li><strong>Elementwise.</strong> Apply a function position by position (e.g. <code>tokens == "a"</code>). Compiles to the MLP.</li>
+        <li><strong><code>select(keys, queries, predicate)</code>.</strong> A boolean matrix \(S_{ij}=\text{predicate}(\text{key}_j,\text{query}_i)\): which position \(i\) attends to which \(j\). This is the attention pattern.</li>
+        <li><strong><code>aggregate(S, values)</code>.</strong> For each \(i\), average <code>values</code> over the \(j\) with \(S_{ij}=1\). This is the attention read.</li>
+      </ul>
+      <p>A composition of these is one transformer; counting the distinct <code>select</code>s and their nesting predicts heads and layers.</p>
+    </div>
+
+    <h2>3 · The key idea: select + aggregate <em>is</em> a head</h2>
+    <p>Reversing a string is the canonical one-line example. Build the selection "position \(i\) attends to position \(n-1-i\)", then aggregate <code>tokens</code> under it:</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Program <span class="mb-name">(reverse, in RASP)</span></div>
+      <p style="font-family:var(--mono);font-size:.86rem">flip = select(indices, length-1-indices, ==)<br>reverse = aggregate(flip, tokens)</p>
+      <p>One <code>select</code>, one <code>aggregate</code>: a single head reverses a sequence, so <code>r a s p</code> becomes <code>p s a r</code>. Histograms (<code>a b a</code>&rarr;<code>2 1 2</code>), sorting (<code>3 1 2</code>&rarr;<code>1 2 3</code>), and Dyck checking are similarly short, and each program is a proof that a transformer of the implied size can compute the task.</p>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(RASP, C-RASP, and the logic)</span></div>
+      <p>RASP is the constructive mirror of the upper bounds. Its average operation is the counting the logic view calls a majority quantifier (<a href="a4-logic-for-transformers.html">A.4</a>), and the restricted fragment <span class="term" data-tip="C-RASP: a counting-only restriction of RASP; programs in it tend to length-generalize and sit inside FO(M).">C-RASP</span> (<a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>) carves out the programs that length-generalize. Whatever RASP can express, a transformer can represent; whatever it cannot, is a candidate for impossibility.</p>
+    </div>
+
+    <h3>What trained transformers actually reach</h3>
+    <p>RASP is not just notation: Weiss et al. train transformers of exactly the size each program compiles to and check that the predicted budget suffices. The reverse program above compiles to 2 layers and 1 head, and a transformer of that size learns the task; across the suite the best of four trained transformers reaches high token-level accuracy, and shrinking below the RASP-predicted heads or layers makes accuracy drop sharply (sometimes to chance).</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Task</th><th>RASP size (layers, heads)</th><th>Trained test accuracy</th></tr></thead>
+        <tbody>
+          <tr><td>Histogram (with BOS)</td><td>1, 1</td><td>100%</td></tr>
+          <tr><td>Reverse</td><td>2, 1</td><td>99.99%</td></tr>
+          <tr><td>Histogram (no BOS)</td><td>1, 2</td><td>99.97%</td></tr>
+          <tr><td>Sort</td><td>2, 1</td><td>99.96%</td></tr>
+          <tr><td>Dyck-2 (PTF)</td><td>3, 1</td><td>99.85%</td></tr>
+          <tr><td>Dyck-1 (PTF)</td><td>2, 1</td><td>99.67%</td></tr>
+          <tr><td>Double histogram</td><td>2, 2</td><td>99.58%</td></tr>
+          <tr><td>Most-frequent token</td><td>3, 2</td><td>95.99%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>For Dyck-2 the optimal solution needs a theoretical <code>select_best</code> operator added to RASP; with it, the predicted size is 3 layers and 1 head. The match between predicted size and trained accuracy is the empirical core of the paper: a RASP program does not just say a task is possible, it forecasts how large a transformer has to be.</p>
+
+    <h3>See it: run select + aggregate to reverse a string</h3>
+    <p>The grid is the selection matrix \(S\) (row \(i\) = query, column \(j\) = key); a filled cell means "attend". Aggregating <code>tokens</code> under it reverses the input, one head, no training.</p>
+    <div class="widget" id="rasp">
+      <div class="wtitle">⌨️ RASP: reverse = aggregate(select(i, n-1-i, ==), tokens)</div>
+      <div class="whelp">Each row attends to exactly one column; the read value is the reversed token.</div>
+      <div class="controls">
+        <input id="raspIn" value="r a s p" style="font-family:var(--mono);width:min(100%,240px);padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+      </div>
+      <div id="raspOut" style="margin-top:12px;overflow-x:auto"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Representable, not learned.</strong> A RASP program shows a transformer <em>can</em> compute a task; gradient descent may find a different mechanism, or none (<a href="b5-transformer-programs.html">B.5</a>).</li>
+      <li><strong>An idealization.</strong> RASP assumes clean, hard attention patterns; real softmax heads are approximate, and finite precision bites at long lengths.</li>
+      <li><strong>Not all of \(\mathsf{TC}^0\).</strong> RASP is a convenient fragment, not a complete characterization; the survey (<a href="g1-survey.html">G.1</a>) places it among the bounds.</li>
+      <li><strong>Tracr is a lab, not a trainer.</strong> Compiled weights give ground truth for interpretability, not realistic learned models.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The logic / length-gen fragment.</strong> RASP-L and C-RASP for extrapolation (<a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>, <a href="f2-length-generalization.html">F.2</a>).</li>
+      <li><strong>Learned vs. written.</strong> Discovering RASP-like programs inside trained models (<a href="b5-transformer-programs.html">B.5</a>) and Tracr as interpretability ground truth (<a href="../part4/44-analysis-methods.html">4.4</a>).</li>
+      <li><strong>The bound it constructs against.</strong> The logical characterization (<a href="a4-logic-for-transformers.html">A.4</a>) and the survey (<a href="g1-survey.html">G.1</a>).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That RASP turns "what can a transformer compute?" into ordinary programming: <code>select</code> builds an attention pattern, <code>aggregate</code> averages under it, and a short program (like one-line reverse) certifies a transformer can run the algorithm and how big it must be. Tracr compiles such programs to weights, and the C-RASP fragment marks the programs that length-generalize.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var IN = document.getElementById("raspIn"), out = document.getElementById("raspOut");
+      function render() {
+        var toks = IN.value.trim().split(/\s+/).filter(Boolean), n = toks.length;
+        if (!n) { out.innerHTML = ""; return; }
+        var cell = 30, gap = 4, gridW = n * (cell + gap), labW = 70;
+        var H = labW + gridW + 30, W = labW + gridW + 120;
+        var svg = "<svg width='" + W + "' height='" + H + "' viewBox='0 0 " + W + " " + H + "' style='max-width:100%'>";
+        for (var j = 0; j < n; j++) svg += "<text x='" + (labW + j * (cell + gap) + cell / 2) + "' y='" + (labW - 8) + "' font-size='12' text-anchor='middle' font-family='monospace' fill='var(--muted)'>" + toks[j] + "</text>";
+        var result = [];
+        for (var i = 0; i < n; i++) {
+          var sel = n - 1 - i; result.push(toks[sel]);
+          svg += "<text x='" + (labW - 8) + "' y='" + (labW + i * (cell + gap) + cell / 2 + 4) + "' font-size='12' text-anchor='end' font-family='monospace' fill='var(--muted)'>" + toks[i] + "</text>";
+          for (var j2 = 0; j2 < n; j2++) {
+            var on = j2 === sel;
+            svg += "<rect x='" + (labW + j2 * (cell + gap)) + "' y='" + (labW + i * (cell + gap)) + "' width='" + cell + "' height='" + cell + "' rx='4' fill='" +
+              (on ? "var(--accent)" : "var(--bg-elev)") + "' stroke='var(--border)'/>";
+            if (on) svg += "<text x='" + (labW + j2 * (cell + gap) + cell / 2) + "' y='" + (labW + i * (cell + gap) + cell / 2 + 4) + "' font-size='11' text-anchor='middle' fill='#fff' font-family='monospace'>1</text>";
+          }
+          svg += "<text x='" + (labW + gridW + 14) + "' y='" + (labW + i * (cell + gap) + cell / 2 + 4) + "' font-size='12' font-family='monospace' fill='var(--accent-2)'>→ " + toks[sel] + "</text>";
+        }
+        svg += "</svg>";
+        out.innerHTML = svg + "<div style='font-family:var(--mono);font-size:.9rem;margin-top:6px'>reverse(\"" + toks.join("") + "\") = \"" + result.join("") + "\"</div>" +
+          "<div style='font-family:var(--sans);font-size:.8rem;color:var(--text-soft);margin-top:3px'>One select + one aggregate = one attention head.</div>";
+      }
+      IN.oninput = render; render();
+    })();
+  </script>
+</body>
+</html>

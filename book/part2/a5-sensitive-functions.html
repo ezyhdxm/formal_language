@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A.5 Why sensitive functions are hard</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/a5-sensitive-functions";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread A</span>
+    <h1>A.5 Why sensitive functions are hard</h1>
+    <p class="lead">Expressivity theory says transformers <em>can</em> compute PARITY, yet in practice they stubbornly fail to learn it and never length-generalize. Hahn &amp; Rofin resolve the paradox by looking past expressivity to the loss landscape: highly sensitive functions sit in sharp, isolated minima, so gradient descent is biased toward smooth, low-sensitivity solutions.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2402.09963 · source slug <code>hahn_sensitive_functions</code> · Hahn &amp; Rofin, ACL 2024</div>
+      <p class="claim">Under the transformer architecture, the loss landscape is constrained by input-space sensitivity: transformers whose output depends on many input bits inhabit isolated points in parameter space (very sharp minima), producing a generalization bias toward low-sensitivity (and low-degree) functions and explaining the difficulty of PARITY.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2402.09963" target="_blank" rel="noopener">arXiv 2402.09963</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/02-regular-languages-and-automata.html">0.2 Automata</a>
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuits</a>
+        <a class="chip" href="a1-hahn-limitations.html">A.1 Hahn's limits</a>
+        <a class="chip" href="../part4/43-training-techniques.html">4.3 Training &amp; length generalization</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Start with the embarrassment. PARITY, "is the number of 1s odd?", is the <em>second-simplest</em> thing a machine can compute: a two-state automaton does it with one bit of memory, and a child can do it by counting on fingers. Yet train a transformer on PARITY and you see a now-classic failure curve: it reaches ~100% accuracy on every length it was trained on, then falls off a cliff to ~50% (pure chance) the moment the test string is one symbol longer than anything it saw. It has not learned "count mod 2"; it has memorized a length-bounded lookalike. No amount of the usual medicine, more data, more parameters, longer training, reliably fixes it. That a billion-parameter model cannot robustly learn what a two-state automaton does is the kind of result that should make you distrust "transformers are universal" intuitions.</p>
+    <p>The reason this single task earns a whole chapter is that the standard tools we have built up so far <em>both</em> give the wrong answer about it, in opposite directions:</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(expressivity theory both over- and under-predicts)</span></div>
+      <p><strong>Overpredicting.</strong> PARITY <em>is</em> representable across all lengths in RASP, in uniform majority circuits, and in the logic \(\mathsf{FO[M]}\) (Fact 1 in the paper). By those yardsticks parity should be easy, yet it is not.</p>
+      <p><strong>Underpredicting.</strong> The \(O(1/n)\) single-bit Lipschitz bound (A.1) would equally suggest that the trivial sparse function FIRST (does the string start with 1?) is hard, but transformers learn FIRST effortlessly.</p>
+      <p>So neither expressivity nor a global Lipschitz bound predicts what is actually easy or hard. A different axis is needed.</p>
+    </div>
+    <p>That axis is <strong>sensitivity</strong>, and getting it right matters for three reasons that go well beyond PARITY.</p>
+    <ul>
+      <li><strong>It separates "can express" from "will learn."</strong> Almost all of Part II Thread A is about what a transformer <em>can</em> represent. This chapter is the corrective: expressibility is necessary but nearly silent about what gradient descent actually finds and keeps. Sensitivity is the missing learnability axis, and the gap between the two is exactly where confident-sounding expressivity claims mislead practitioners.</li>
+      <li><strong>It unifies a scattered, confusing literature.</strong> A pile of separately-reported findings, the low-degree bias of Abbe et al., the low-sensitivity preference of Bhattamishra et al., the chronic PARITY length-generalization failure while MAJORITY generalizes fine, all turn out to be one phenomenon measured from different angles. One number, average sensitivity, orders them.</li>
+      <li><strong>It is a cheap, predictive diagnostic.</strong> Sensitivity is a property of the <em>target function</em> that you can estimate before training a single model (the widget in §3 does exactly this by sampling). So "is my target highly sensitive?" becomes a fast pre-flight check: a high answer warns you the model will likely fit short inputs and then fail to extrapolate, and tells you the fix must be architectural or serial (a scratchpad / chain of thought, a recurrent model) rather than just more scale or data.</li>
+    </ul>
+    <p>PARITY is only the cleanest specimen. Any computation with a checksum-like or modular-counting core, where the answer depends on <em>all</em> the bits at once, inherits the same high sensitivity and the same length-generalization wall. The point of the chapter is to make that predictable instead of surprising.</p>
+
+    <h2>2 · The setup: average sensitivity</h2>
+    <p>Model bits as \(\pm 1\). The relevant complexity measure comes from the analysis of Boolean functions: how much, on average, does flipping a single bit change the output?</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(average sensitivity / total influence, Hahn &amp; Rofin Def. 3)</span></div>
+      <p>For \(f:\{\pm1\}^n\to\mathbb{R}\) and input \(x\), let \(x^{\oplus i}\) be \(x\) with bit \(i\) flipped, and</p>
+      \[ s(x,f) \;=\; \tfrac14\sum_{i=1}^{n}\bigl|f(x)-f(x^{\oplus i})\bigr|^2, \qquad \mathrm{as}_n(f)\;=\;\frac{1}{2^n}\sum_{x\in\{\pm1\}^n} s(x,f). \]
+      <p>For \(\pm1\)-valued \(f\), \(s(x,f)\) just counts the Hamming neighbors of \(x\) on which \(f\) flips (its "pivotal" bits); \(\mathrm{as}_n(f)\) averages that over all inputs. This is exactly O'Donnell's total influence.</p>
+    </div>
+    <div class="mathblock ex">
+      <div class="mb-h">Example <span class="mb-name">(four reference functions)</span></div>
+      <ul>
+        <li><strong>PARITY</strong> \(=\prod_i x_i\): flipping any bit flips the output, so every bit is always pivotal, \(\mathrm{as}_n=n\). Maximally sensitive.</li>
+        <li><strong>MAJORITY</strong>: \(\mathrm{as}_n=\Theta(\sqrt n)\) on average (only near-balanced inputs are sensitive). Transformers length-generalize on it.</li>
+        <li><strong>FIRST</strong> \(=x_1\): only one bit matters, \(\mathrm{as}_n=1\). A sparse function, learned easily.</li>
+        <li><strong>MEAN</strong> \(=\tfrac1n\sum_i x_i\): \(\mathrm{as}_n=\tfrac1n\). Vanishingly sensitive.</li>
+        <li><strong>Dyck-1</strong> (balanced <code>( )</code>, encode <code>(</code>=+1, <code>)</code>=&minus;1): on <em>every</em> balanced string, flipping any one symbol unbalances it, so the pointwise sensitivity is maximal, \(s(w)=n\). Its <em>uniform</em> average is small, though, because balanced strings are rare (see the note below).</li>
+        <li><strong>Dyck-2</strong> (two bracket types <code>( ) [ ]</code>): identical story, \(s(w)=n\) at every member, now also because changing a bracket's <em>type</em> mismatches its partner. So Dyck-1 and Dyck-2 are equally (maximally) sensitive on their members; what differs is the <em>machine</em> they need (a counter vs. a real stack), not their sensitivity.</li>
+      </ul>
+      <p>Concretely, on \(x=\)<code>(+1,&minus;1,&minus;1,+1)</code>: PARITY \(=+1\) (an even number of &minus;1s) and <em>every</em> one of the four bits is pivotal; MAJORITY \(=\) tie/0 and only flips near balance; FIRST \(=+1\) and only bit 1 matters; MEAN \(=0\) and one flip moves it by just \(2/4\).</p>
+      <p>And for <strong>Dyck-1</strong>, take the member \(w=\)<code>(())</code> with prefix heights \(1,2,1,0\). Flip each position in turn: position 1 gives <code>)())</code> (dips to height \(-1\)) ✗; position 2 gives <code>()))</code> (underflows after the first pair) ✗; position 3 gives <code>((()</code> (ends at height \(2\)) ✗; position 4 gives <code>(()(</code> (ends at height \(2\)) ✗. All \(4=n\) flips are pivotal, so \(s(w)=4\). At any member the argument is the same: turning an open into a close (or vice versa) shifts the final height by \(\pm2\) so it can no longer return to \(0\); in Dyck-2, retyping a bracket leaves its partner mismatched.</p>
+    </div>
+    <p>Notice the order: PARITY (\(n\)) is exponentially more sensitive than MAJORITY (\(\sqrt n\)), which is more sensitive than FIRST (\(1\)). The paper's thesis is that this ordering predicts learning difficulty.</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(two senses of "maximally sensitive", and where Dyck fits)</span></div>
+      <p>PARITY is special because \(s(x)=n\) for <em>every</em> input, so its uniform average is the maximum, \(\mathrm{as}_n=n\). Dyck is maximally sensitive only <em>on the language</em>: \(s(w)=n\) at each member, but members are exponentially rare. There are \(C_{n/2}\) balanced strings of length \(n\) (the Catalan number, \(C_{n/2}\approx 2^{\,n}/[\sqrt{\pi}\,(n/2)^{3/2}]\)), and since every one of a member's \(n\) flips lands on a non-member, summing pivotal bits over the cube gives the uniform average</p>
+      \[ \mathrm{as}_n(\text{Dyck-1}) \;=\; \frac{2\,n\,C_{n/2}}{2^{\,n}} \;=\; \Theta\!\left(\tfrac{1}{\sqrt n}\right), \]
+      <p>which actually <em>decays</em> with length. So averaged over uniform random strings Dyck looks smooth, yet it is maximally jagged exactly where it lives. That worst-case, on-the-language sensitivity is what Hahn's hard-attention adversary exploits in <a href="a1-hahn-limitations.html">A.1</a>: it constructs a balanced string and flips an ignored bracket. The takeaway: when a task concentrates its hard cases on a thin set (the members and their near-misses), reason about sensitivity <em>on and near the language</em>, not the uniform average that works so cleanly for PARITY.</p>
+    </div>
+
+    <h2>3 · The key idea: sensitive functions live in sharp minima</h2>
+    <p>Hahn &amp; Rofin sharpen the global Lipschitz bounds of A.1 into <em>average-case, high-probability</em> bounds, then read them as a statement about the geometry of parameter space. That geometry is described with one piece of vocabulary we have not yet pinned down, the <em>sharpness</em> of a minimum, so we define it before using it.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(flat vs. sharp minima)</span></div>
+      <p>A trained network is a point \(\theta^\star\) in parameter space, sitting at a minimum of the training loss \(L(\theta)\). The <strong>sharpness</strong> of that minimum measures how fast the loss rises as you nudge the weights away from it:</p>
+      <p style="text-align:center">\[ \mathrm{sharpness}(\theta^\star)\;\sim\;\max_{\lVert\delta\rVert\le \varepsilon} \bigl[L(\theta^\star+\delta)-L(\theta^\star)\bigr]\;\approx\;\tfrac{\varepsilon^2}{2}\,\lambda_{\max}\!\bigl(\nabla^2 L(\theta^\star)\bigr), \]</p>
+      <p>i.e. the worst-case loss increase under a small weight perturbation of size \(\varepsilon\), controlled by the largest eigenvalue (the curvature) of the Hessian \(\nabla^2 L\) at \(\theta^\star\). A <strong>flat</strong> minimum is a wide basin where the loss barely changes under such perturbations (small curvature); a <strong>sharp</strong> minimum is a narrow spike where any small step sends the loss up steeply (large curvature). The relevance to learning: SGD takes finite steps and carries gradient noise, so it cannot settle into a narrow spike, it is jostled out, whereas a wide flat basin is easy to fall into and stay in. An inductive bias toward flat minima is therefore an inductive bias toward whatever <em>functions</em> occupy those flat basins.</p>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Hahn &amp; Rofin 2024, loss-landscape bias, informal)</span></div>
+      <p>To compute a high-sensitivity function on long inputs, a transformer must use large parameter norms (and, with layer norm, large normalization blow-ups). As a result, a parameter setting that fits a highly sensitive function is <em>brittle</em>: tiny perturbations of its weights typically define a <em>different</em>, much less sensitive function once inputs are long enough. Highly sensitive transformers therefore occupy isolated points sitting in very sharp minima of the loss.</p>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(what sharp isolated minima do to learning)</span></div>
+      <p>Gradient descent with finite step size and noise prefers flat basins. If the only solutions for PARITY are needle-sharp, they are hard to find and hard to stay in, and any small drift collapses to a low-sensitivity neighbor. That is the inductive bias: among functions the model could fit, it gravitates to the smooth ones. PARITY (sensitivity \(n\)) is the worst case; MAJORITY and FIRST are comfortably flat. The paper measures exactly this, finding the loss landscape for PARITY grows steeper with length while MAJORITY's does not (their Figure 1).</p>
+    </div>
+
+    <figure class="paper-figure">
+      <img src="../assets/figures/a5-sharpness.png" alt="Plot of loss-landscape sharpness against sequence length: PARITY rises steeply while MAJORITY stays flat.">
+      <figcaption><span class="figsrc">Figure 1 · Hahn &amp; Rofin, ACL 2024 · <a href="https://arxiv.org/abs/2402.09963" target="_blank" rel="noopener">arXiv:2402.09963</a></span> Measured sharpness of the trained minimum (the paper's <em>average direction sharpness</em>, defined in the note below) versus input length: PARITY (green) gets steeper as inputs lengthen, while MAJORITY (orange) stays flat. Sharper minima are harder to reach and hold, the geometric face of the low-sensitivity bias.</figcaption>
+    </figure>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(how Figure 1 measures sharpness, empirically)</span></div>
+      <p>The curve is not a Hessian eigenvalue computed in closed form; it is the paper's <strong>average direction sharpness</strong> \(L_{\rho,n}\), estimated by jiggling the trained weights and watching the output move. Write \(T_\theta\) for the trained model and \(\Delta\) for a parameter perturbation:</p>
+      \[ L_{\rho,n}(T) \;=\; \mathbb{E}_{x\in\{\pm1\}^n}\;\mathbb{E}_{\lVert\Delta\rVert_2=\rho}\,\bigl(T_{\theta+\Delta}(x)-T_\theta(x)\bigr)^2. \]
+      <p>So you perturb \(\theta\) by a small random vector, measure how much the model's output changes, square it, and average over both the random directions and the inputs \(x\). The recipe used for the plot:</p>
+      <ul>
+        <li><strong>Random nudges, not a fixed radius.</strong> Rather than commit to one \(\rho\), they draw \(\Delta\) from a mean-zero Gaussian with standard deviation \(\rho=0.02\) and average over a batch of perturbations and a batch of input strings; this matches \(L_{\rho,n}\) in the \(\rho\to0\) limit.</li>
+        <li><strong>Output wobble is loss increase.</strong> Because the target is fixed and the trained model interpolates it (\(T_\theta(x)\approx f(x)\)), this squared output change is essentially the rise in MSE under the nudge. Large wobble means a tiny weight step already breaks the function: a needle-sharp, isolated minimum.</li>
+        <li><strong>Relation to the definition above.</strong> As \(\rho\to0\), \(L_{\rho,n}\) tends to the <em>trace</em> of the loss Hessian (an average over directions), and it lower-bounds the worst-case (\(\lambda_{\max}\)) sharpness of the flat-vs-sharp definition. Positional encodings are excluded from \(\theta\), since they are often frozen and their count grows with \(n\), which would otherwise spoil the comparison across lengths.</li>
+        <li><strong>One point per (function, length).</strong> Each datapoint is this estimate for a fresh model trained to fit the function at that length (lengths 4 to 30, 10 runs each, runs with eval MSE above \(10^{-3}\) discarded). Outputs are taken in a \(\{0,1\}\) convention and rescaled for comparability with the theory.</li>
+      </ul>
+    </div>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the experiments show)</span></div>
+      <p>Section 7 trains PyTorch transformer encoders to fit four reference functions, PARITY, MAJORITY, FIRST, and MEAN, on sequence lengths from 4 to 30 (10 runs per function and length, non-converged runs with MSE above \(10^{-3}\) discarded). Four findings line up with the theory:</p>
+      <ul>
+        <li><strong>Sharper minima for sensitive targets.</strong> The measured sharpness of the trained minimum rises steadily with length only for PARITY; for the lower-sensitivity functions it stays orders of magnitude smaller and barely grows with \(n\).</li>
+        <li><strong>A norm vs. layer-norm tradeoff that grows with length.</strong> Across runs there is a clear tradeoff between parameter norm and \(\log\) of the LayerNorm blowup. For PARITY the tradeoff curve shifts upward with \(n\) (models trained at larger \(n\) sit higher); for the other functions no such length dependence is visible in this range.</li>
+        <li><strong>Generalization defaults to low sensitivity.</strong> Trained on a subset of \(\{\pm1\}^{10}\) for random Boolean targets (training sets of 128, 256, or 512), the learned extrapolation has lower average sensitivity than the true function and lands in a flatter minimum; smaller training sets push the learned sensitivity even lower.</li>
+        <li><strong>A scratchpad removes the penalty.</strong> An encoder-decoder transformer that emits PARITY of each prefix step by step keeps sharpness low and roughly flat even near length 300, matching the earlier finding that a scratchpad makes PARITY easy.</li>
+      </ul>
+    </div>
+
+    <h3>See it: how sensitivity scales with length</h3>
+    <p>This widget samples random \(\pm1\) strings and, for the chosen function, counts the pivotal bits (Definition 3) to estimate \(\mathrm{as}_n(f)\). Sweep the length and compare the curves: PARITY climbs linearly, MAJORITY like \(\sqrt n\), FIRST stays flat at 1. The steeper the curve, the sharper the minimum, the harder to learn and length-generalize.</p>
+    <div class="widget" id="sens">
+      <div class="wtitle">📈 Average sensitivity vs. length (sampled)</div>
+      <div class="whelp">Empirical \(\mathrm{as}_n\) over 300 random inputs per length. Theory: PARITY = n, MAJORITY ≈ 0.8·√n, FIRST = 1.</div>
+      <div class="controls">
+        <button id="sP" class="primary">PARITY</button>
+        <button id="sM">MAJORITY</button>
+        <button id="sF">FIRST</button>
+      </div>
+      <div id="sensOut"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>It is not an expressivity bound.</strong> The paper agrees PARITY is expressible (that is the whole tension). The claim is about which expressible functions gradient descent will actually find and keep.</li>
+      <li><strong>Sensitivity, not difficulty in general.</strong> A function can be hard for other reasons; the result is specifically about the low-sensitivity bias induced by the transformer loss landscape.</li>
+      <li><strong>Bounded length is fine.</strong> Sharpness grows <em>with length</em>. On short inputs a transformer can fit PARITY; the failure is extrapolation, which is why this chapter pairs with length-generalization in <a href="../part4/43-training-techniques.html">4.3</a>.</li>
+      <li><strong>Architecture-specific.</strong> Recurrent models do not share the bias: classic RNNs fit PARITY with clean length generalization. The phenomenon is a property of attention-based computation, not of the task alone.</li>
+    </ul>
+
+    <div class="callout tip">
+      <div class="ct">A unifying lens</div>
+      <p>Average sensitivity is tied to Fourier degree on the Boolean cube, so the "low-sensitivity bias" and the separately observed "low-degree bias" are two views of one phenomenon. This is why a single measure explains results that looked unrelated, and why "is my target function sensitive?" is a useful first question when a transformer mysteriously refuses to length-generalize.</p>
+    </div>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Back to A.1.</strong> The single-bit \(O(1/n)\) bound is the seed; this chapter turns it into an average-case landscape statement that also explains why sparse functions like FIRST are easy (which A.1's bound got wrong).</li>
+      <li><strong>The expressivity foil.</strong> Fact 1 here uses the same RASP / majority-circuit / \(\mathsf{FO[M]}\) representations developed in <a href="../foundations/07-logic-descriptive-complexity.html">0.7</a> and <a href="b4-rasp.html">B.4</a>.</li>
+      <li><strong>Empirical echoes.</strong> The PARITY length-generalization failures it explains are catalogued in <a href="../part4/41-empirical-turn.html">4.1</a> and engineered around in <a href="../part4/43-training-techniques.html">4.3</a>; chain-of-thought (<a href="d3-chain-of-thought.html">D.3</a>) is the serial escape.</li>
+      <li><strong>Construction counterpoint.</strong> Chiang &amp; Cholak (<a href="b2-overcoming-limitation.html">B.2</a>) build a PARITY transformer but with vanishing confidence, exactly the brittleness this landscape theory predicts.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That the right axis for transformer learnability is <em>average sensitivity</em> (total influence), not raw expressivity. PARITY has sensitivity \(n\), MAJORITY \(\sqrt n\), FIRST \(1\); fitting a high-sensitivity function forces large norms and lands you in a sharp, isolated minimum, so gradient descent is biased toward smooth, low-sensitivity (low-degree) functions. This single measure explains the low-degree bias and the PARITY length-generalization failure at once, and it cleanly separates "can express" from "will learn".</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var out = document.getElementById("sensOut");
+      var SAMPLES = 300, lens = [];
+      for (var L = 4; L <= 32; L += 2) lens.push(L);
+      function randBits(n) { var b = []; for (var i = 0; i < n; i++) b.push(Math.random() < 0.5 ? -1 : 1); return b; }
+      function out_f(kind, b) {
+        if (kind === "P") { var p = 1; for (var i = 0; i < b.length; i++) p *= b[i]; return p; }
+        if (kind === "F") { return b[0]; }
+        var s = 0; for (var j = 0; j < b.length; j++) s += b[j]; return s > 0 ? 1 : -1;   // MAJORITY
+      }
+      function avgSens(kind, n) {
+        var total = 0;
+        for (var s = 0; s < SAMPLES; s++) {
+          var b = randBits(n), base = out_f(kind, b), piv = 0;
+          for (var i = 0; i < n; i++) { b[i] *= -1; if (out_f(kind, b) !== base) piv++; b[i] *= -1; }
+          total += piv;
+        }
+        return total / SAMPLES;
+      }
+      function render(kind) {
+        var vals = lens.map(function (n) { return avgSens(kind, n); });
+        var maxV = Math.max.apply(null, vals.concat([1]));
+        var bars = vals.map(function (v, i) {
+          var h = Math.round((v / maxV) * 110);
+          return "<div style='display:flex;flex-direction:column;align-items:center;gap:2px'>" +
+            "<div style='width:15px;height:110px;display:flex;align-items:flex-end'>" +
+            "<div title='n=" + lens[i] + ", as≈" + v.toFixed(2) + "' style='width:100%;height:" + h + "px;background:var(--accent);border-radius:3px 3px 0 0'></div></div>" +
+            "<div style='font-family:var(--mono);font-size:.58rem;color:var(--muted)'>" + lens[i] + "</div></div>";
+        }).join("");
+        var name = kind === "P" ? "PARITY (grows like n)" : kind === "F" ? "FIRST (flat at 1)" : "MAJORITY (grows like √n)";
+        out.innerHTML =
+          "<div style='display:flex;gap:3px;align-items:flex-end;padding:6px 0'>" + bars + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.78rem;color:var(--muted);margin-top:4px'>" +
+          "x-axis: input length n · selected: <strong>" + name + "</strong> · taller bars = sharper minimum = harder to learn / length-generalize</div>";
+      }
+      function pick(kind, id) {
+        render(kind);
+        ["sP", "sM", "sF"].forEach(function (x) { document.getElementById(x).classList.remove("primary"); });
+        document.getElementById(id).classList.add("primary");
+      }
+      document.getElementById("sP").onclick = function () { pick("P", "sP"); };
+      document.getElementById("sM").onclick = function () { pick("M", "sM"); };
+      document.getElementById("sF").onclick = function () { pick("F", "sF"); };
+      render("P");
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F.2 What algorithms can transformers learn?</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/f2-length-generalization";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread F</span>
+    <h1>F.2 What algorithms can transformers learn?</h1>
+    <p class="lead">F.1 showed transformers often fail to extrapolate. Zhou et al. supply a predictive rule for <em>when</em> they succeed: a transformer tends to length-generalize on a task exactly when that task has a short program in RASP-L, a restricted, length-agnostic version of the transformer-native language RASP.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2310.16028 · source slug <code>zhou_what_algorithms_length_gen</code> · Zhou et al. (Apple / Mila / Tel Aviv), ICLR 2024</div>
+      <p class="claim">The RASP-Generalization Conjecture: Transformers tend to length-generalize on a task if and only if it can be solved by a short RASP-L program that works for all input lengths. The rule captures most known length-generalization results and yields recipes that make "hard" tasks like parity and addition generalize.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2310.16028" target="_blank" rel="noopener">arXiv 2310.16028</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/07-logic-descriptive-complexity.html">0.7 RASP / C-RASP</a>
+        <a class="chip" href="b4-rasp.html">B.4 Programming transformers</a>
+        <a class="chip" href="f1-chomsky-hierarchy.html">F.1 Chomsky hierarchy</a>
+        <a class="chip" href="../part4/43-training-techniques.html">4.3 Training techniques</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>"Transformers can't do parity" and "transformers do arithmetic" are both true and both incomplete. The field had a pile of case-by-case length-generalization results with no organizing principle. Zhou et al.'s contribution is a single, <em>predictive</em> hypothesis: instead of asking whether a task is expressible, ask whether there is a <em>simple, length-independent transformer program</em> for it. That reframes "what can transformers do?" into a question you can answer by trying to write a short program, and it turns failures into fixable engineering.</p>
+
+    <h2>2 · The setup: RASP-L</h2>
+    <p>RASP (<a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>, <a href="b4-rasp.html">B.4</a>) is a small language whose primitives map onto transformer components. RASP-L is RASP restricted so that programs are <em>length-agnostic</em>: no operation may smuggle in the sequence length \(n\) or use position-dependent tricks that only work up to a fixed size. A program in RASP-L therefore denotes one algorithm that runs identically at every length, the formal analogue of "the model learned the rule, not the range."</p>
+    <div class="mathblock def">
+      <div class="mb-h">Conjecture <span class="mb-name">(RASP-Generalization, Zhou et al. 2024)</span></div>
+      <p>A (decoder-only) Transformer trained on a task's short inputs will length-generalize to longer inputs <em>iff</em> the task is computed by a short RASP-L program valid for all lengths. Difficulty of length generalization is predicted by the difficulty (or impossibility) of writing such a program, not by Chomsky level or raw expressivity.</p>
+    </div>
+
+    <h2>3 · The key idea: rewrite the task until a short program exists</h2>
+    <p>The conjecture's force is practical. If a task fails to generalize, the move is to change its <em>representation</em> so a short RASP-L program becomes available, then retrain. Zhou et al. do exactly this for textbook-hard tasks:</p>
+    <div class="mathblock ex">
+      <div class="mb-h">Example <span class="mb-name">(reformulations that unlock generalization)</span></div>
+      <ul>
+        <li><strong>Addition.</strong> Standard left-to-right addition needs carries to propagate against the reading order, which has no short length-agnostic program. Reversing the digits (and adding index hints) makes carry propagation local, and a short RASP-L program appears, so accuracy jumps from near 0% to near 100% well beyond training length. Concretely, \(47+85=132\) is fed least-significant-digit-first as <code>7 4 + 5 8</code> and produced as <code>2 3 1</code> (which reads back as 132), so each output digit depends only on nearby inputs.</li>
+        <li><strong>Parity.</strong> Plain parity does not generalize; a reformulation that exposes the running computation (a scratchpad-like intermediate) admits a short program and generalizes. For input <code>1 0 1 1</code> the model emits the running prefix-parities <code>1 1 0 1</code> and reads off the last one, <code>1</code>. This is the same serial-compute idea as chain-of-thought (<a href="d3-chain-of-thought.html">D.3</a>).</li>
+      </ul>
+    </div>
+    <figure class="paper-figure">
+      <img src="../assets/figures/f2-tasks.png" alt="Table partitioning tasks by whether a RASP-L program exists (100% test accuracy) or not (0%), beside length-generalization curves for counting.">
+      <figcaption><span class="figsrc">Figure 1 · Zhou et al. (Apple / Mila / Tel Aviv), ICLR 2024 · <a href="https://arxiv.org/abs/2310.16028" target="_blank" rel="noopener">arXiv:2310.16028</a></span> (a) Tasks split by whether a short RASP-L program exists: those that have one (Count, Sort, reformulated Addition/Parity) generalize at ~100% to longer inputs, close variants without one sit at ~0%. (b) Length-generalization curves for the counting task across training lengths.</figcaption>
+    </figure>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(it beats a competing predictor)</span></div>
+      <p>The paper exhibits a task where the "min-degree interpolator" model of Abbe et al. mispredicts the out-of-distribution behavior while the RASP-L conjecture gets it right. So RASP-L is not just a re-description; it has genuine predictive content beyond the low-degree/low-sensitivity story of <a href="a5-sensitive-functions.html">A.5</a>.</p>
+    </div>
+    <p>The empirical table is the evidence: tasks with a known short RASP-L program (count, sort, unique-copy, reversed addition, reformulated parity) generalize near-perfectly to longer inputs, while close variants without one (repeat-copy, standard addition, plain parity) sit at roughly 0% out of range. Same architecture, same training; the program's existence is the discriminator.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the experiments show)</span></div>
+      <p>Figure 1 splits tasks by whether a short RASP-L program exists and reports exact-match accuracy on test inputs \(10\) tokens longer than training. The split is almost binary:</p>
+      <ul>
+        <li><strong>Program exists, generalizes:</strong> Count \(100\%\), Mode \(100\%\), Unique Copy \(96\%\), Sort \(96\%\), reformulated Addition \(100\%\), reformulated Parity \(100\%\).</li>
+        <li><strong>No short program, fails out of range:</strong> Mode (hard scratchpad) \(0\%\), Repeat Copy \(0\%\), standard Addition \(0\%\), plain Parity \(0\%\).</li>
+      </ul>
+      <p>The reformulations (reverse the digits for addition, expose a running scratchpad for parity) move those tasks from \(0\%\) to \(100\%\) with the same architecture, giving the first instances of strong length generalization on parity and addition for Transformers trained from scratch. As a clean baseline, a model trained on count sequences up to length \(50\) keeps near-perfect accuracy when prompted to count to length \(100\).</p>
+    </div>
+
+    <h3>See it: does this task have a short RASP-L program?</h3>
+    <p>Pick a task to see the predicted extrapolation behavior and the reason. Where a reformulation exists, toggle it and watch the prediction flip, the paper's core intervention in miniature (accuracy bars are illustrative of its reported pattern).</p>
+    <div class="widget" id="rl">
+      <div class="wtitle">🧭 RASP-L verdict &amp; length generalization</div>
+      <div class="whelp">Green bar = test accuracy beyond training length. The verdict tracks whether a short, length-agnostic RASP-L program exists.</div>
+      <div class="controls" id="rlBtns"></div>
+      <div id="rlOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>It is a conjecture.</strong> Strongly supported across known tasks, but "iff" is empirical, and "short" / "simple" RASP-L program is informally specified; pathological cases may exist.</li>
+      <li><strong>RASP-L is not fully characterized.</strong> Its exact expressive boundary is open, so "no short program exists" can be hard to prove rather than just hard to find.</li>
+      <li><strong>It predicts learnability, not a construction.</strong> A short program implies generalization empirically; it is not itself the trained weights, and optimization can still matter.</li>
+      <li><strong>Representation is doing work.</strong> The wins come from changing input/output format (reversal, index hints, scratchpad). The model is the same; you are meeting its inductive bias halfway.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The language.</strong> RASP and its transformer mapping are built in <a href="../foundations/07-logic-descriptive-complexity.html">0.7</a> and <a href="b4-rasp.html">B.4</a>.</li>
+      <li><strong>The phenomenon it explains.</strong> The Transformer failures of <a href="f1-chomsky-hierarchy.html">F.1</a> and the positional-encoding fixes of <a href="../part4/43-training-techniques.html">4.3</a>.</li>
+      <li><strong>The competing lens.</strong> The low-sensitivity / low-degree bias of <a href="a5-sensitive-functions.html">A.5</a>, which RASP-L outpredicts on at least one task.</li>
+      <li><strong>The serial escape.</strong> Scratchpad reformulations connect to chain-of-thought as serial compute (<a href="d3-chain-of-thought.html">D.3</a>).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>The RASP-Generalization Conjecture: a transformer length-generalizes on a task iff the task has a short, length-agnostic RASP-L program. This single rule explains most known results, beats the min-degree predictor on at least one task, and converts hard tasks into easy ones by reformulation (reverse the digits for addition, add a scratchpad for parity). The lesson: to predict or fix extrapolation, try to write the short transformer-native program, and change the task's representation until you can.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var tasks = [
+        { id: "count", name: "Count", acc: 100, prog: true, note: "a short RASP-L program exists; generalizes near-perfectly" },
+        { id: "sort", name: "Sort", acc: 96, prog: true, note: "expressible with a short length-agnostic program" },
+        { id: "copy", name: "Unique copy", acc: 96, prog: true, note: "index-based copy has a clean RASP-L program" },
+        { id: "repeat", name: "Repeat copy", acc: 0, prog: false, note: "no short length-agnostic program; fails out of range" },
+        {
+          id: "add", name: "Addition", acc: 0, prog: false, note: "left-to-right carries fight the reading order, no short program",
+          reform: { name: "reversed + index hints", acc: 100, prog: true, note: "reversal makes carry propagation local, a short program appears" }
+        },
+        {
+          id: "parity", name: "Parity", acc: 0, prog: false, note: "plain parity has no short length-agnostic program",
+          reform: { name: "scratchpad form", acc: 100, prog: true, note: "exposing the running parity admits a short program (cf. chain-of-thought)" }
+        }
+      ];
+      var btns = document.getElementById("rlBtns"), out = document.getElementById("rlOut");
+      var sel = "add", useReform = false;
+      function render() {
+        var t = tasks.filter(function (x) { return x.id === sel; })[0];
+        var view = (useReform && t.reform) ? t.reform : t;
+        var acc = view.acc, prog = view.prog, note = view.note;
+        var bar = "<div style='background:var(--bg-elev);border:1px solid var(--border);border-radius:7px;height:26px;width:100%;max-width:360px;overflow:hidden'>" +
+          "<div style='height:100%;width:" + acc + "%;background:" + (acc >= 80 ? "var(--accent)" : "#ef4444") + ";transition:width .3s'></div></div>";
+        var reformBtn = t.reform ?
+          "<button id='rlReform' class='" + (useReform ? "primary" : "") + "' style='margin-top:8px'>" +
+          (useReform ? "showing: " + t.reform.name : "apply reformulation: " + t.reform.name) + "</button>" : "";
+        out.innerHTML =
+          "<div style='font-family:var(--sans);font-size:.84rem;margin-bottom:6px'><strong>" + t.name + "</strong>" +
+            (useReform && t.reform ? " <span style='color:var(--muted)'>(" + t.reform.name + ")</span>" : "") +
+            " · RASP-L program: <span style='font-weight:700;color:" + (prog ? "var(--accent)" : "#ef4444") + "'>" +
+            (prog ? "exists" : "none known") + "</span></div>" +
+          bar +
+          "<div style='font-family:var(--sans);font-size:.8rem;color:var(--muted);margin-top:6px'>≈ " + acc + "% accuracy beyond training length · " + note + "</div>" +
+          reformBtn;
+        if (t.reform) document.getElementById("rlReform").onclick = function () { useReform = !useReform; render(); };
+      }
+      tasks.forEach(function (t) {
+        var b = document.createElement("button");
+        b.textContent = t.name; b.className = t.id === sel ? "primary" : "";
+        b.onclick = function () {
+          sel = t.id; useReform = false;
+          btns.querySelectorAll("button").forEach(function (x) { x.classList.remove("primary"); });
+          b.classList.add("primary"); render();
+        };
+        btns.appendChild(b);
+      });
+      render();
+    })();
+  </script>
+</body>
+</html>

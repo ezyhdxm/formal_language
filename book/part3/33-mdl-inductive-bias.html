@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3.3 MDL, inductive bias & generalization</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part3/33-mdl-inductive-bias";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part III · Compression</span>
+    <h1>3.3 MDL, inductive bias &amp; generalization</h1>
+    <p class="lead">Why should compressing well make a model <em>generalize</em>? Because the shortest description that fits the data is the one most likely to keep fitting, and "shortest description" is exactly the formal-language structure of Part 0. This chapter ties the three rulers, memory, parallel depth, and description length, into one account of inductive bias.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites &amp; what this synthesizes</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/08-compression-and-information.html">0.8 Compression &amp; MDL</a>
+        <a class="chip" href="../foundations/03-chomsky-hierarchy.html">0.3 The hierarchy</a>
+        <a class="chip" href="31-language-modeling-is-compression.html">3.1 LM is compression</a>
+        <a class="chip" href="32-compression-is-intelligence.html">3.2 Compression = intelligence</a>
+      </div>
+      <p style="margin:.6em 0 0">No single paper; this chapter binds the MDL principle to the formal-language framework and to the length-generalization results of Part II.</p>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Chapters <a href="31-language-modeling-is-compression.html">3.1</a> and <a href="32-compression-is-intelligence.html">3.2</a> established that better compression goes with broader capability. But correlation is not explanation. The explanation is the <span class="term" data-tip="Minimum Description Length: choose the hypothesis minimizing bits-to-describe-the-model plus bits-to-encode-data-with-it.">Minimum Description Length</span> principle, and it is the bridge that makes the whole book cohere: it converts "has short formal-language structure" into "generalizes", quantitatively.</p>
+
+    <h2>2 · The two-part code, recalled and made concrete</h2>
+    <p>MDL (<a href="../foundations/08-compression-and-information.html">§0.8</a>) says: pick the hypothesis minimizing</p>
+    <p style="text-align:center">\[ \underbrace{L(\text{model})}_{\text{bits to describe it}} \;+\; \underbrace{L(\text{data}\mid\text{model})}_{\text{bits to encode data with it}}. \]</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the adjusted compression rate <em>is</em> the two-part code)</span></div>
+      <p>This is not abstract. The <em>adjusted</em> compression rate of <a href="31-language-modeling-is-compression.html">3.1</a> is exactly \(L(\text{data}\mid\text{model})+L(\text{model})\) divided by the raw size: the parameters are \(L(\text{model})\), the arithmetic-coded residual is \(L(\text{data}\mid\text{model})\). The optimal model size that minimizes the adjusted rate is the MDL optimum. So Part III's headline plot and Part 0's Occam principle are the same equation.</p>
+    </div>
+
+    <h3>See it: too simple underfits, too complex memorizes</h3>
+    <p>Slide a hypothesis from a tiny grammar to a lookup table. A too-simple model cannot encode the data (large \(L(\text{data}\mid\text{model})\)); a too-complex one encodes it perfectly but costs a fortune to describe (large \(L(\text{model})\)). The total is U-shaped, and its floor is the model that generalizes.</p>
+    <div class="widget" id="mdl">
+      <div class="wtitle">⚖️ The two-part code has a sweet spot</div>
+      <div class="whelp">Total bits = describe the model + encode the data with it. The minimum is Occam's choice.</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">model complexity:
+          <input id="mdlC" type="range" min="1" max="100" value="35" style="vertical-align:middle;width:240px">
+        </label>
+      </div>
+      <div id="mdlOut" style="margin-top:12px;overflow-x:auto"></div>
+    </div>
+
+    <h2>3 · MDL under the formal-language framework</h2>
+    <p>The decisive move is recognizing <em>what</em> \(L(\text{model})\) measures for a language. The description of a recognizer is its grammar or automaton, so its length is the language's position on the <strong>descriptional ruler</strong> of <a href="../foundations/08-compression-and-information.html">§0.8</a>, the third ruler beside Chomsky memory and circuit depth.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Principle <span class="mb-name">(short formal structure ⇒ sample-efficient generalization)</span></div>
+      <ul>
+        <li>A <strong>regular</strong> language with a small DFA has a short \(L(\text{model})\); MDL prefers it, so it can be inferred from few examples and extrapolates to all lengths. This is exactly why DFA induction by state-merging works, fewer states is a shorter code.</li>
+        <li>A <strong>context-free</strong> language has a short code only if a small grammar generates it; this is grammar-based compression (<a href="../foundations/08-compression-and-information.html">§0.8</a>), and the smallest grammar is its complexity.</li>
+        <li>A pattern with <strong>no short description</strong> (incompressible, near its Kolmogorov complexity) can only be memorized, so it does not generalize. There is nothing shorter than the data itself to learn.</li>
+      </ul>
+    </div>
+    <p>So the Chomsky rung is not just about whether a machine <em>can</em> recognize a language; through MDL it predicts how <em>learnable</em> and <em>generalizable</em> the language is from finite data. Memory class and description length are two faces of structure.</p>
+
+    <h2>4 · Inductive bias is a prior code</h2>
+    <p>A learner never minimizes description length in the abstract; it minimizes it in <em>its own</em> description language, fixed by architecture, positional encoding and training. That choice of language is the inductive bias.</p>
+    <ul>
+      <li><strong>Length generalization tracks program length in the model's language.</strong> Zhou et al. (2024) find transformers extrapolate precisely on tasks with a short <span class="term" data-tip="RASP-L: the length-generalizing fragment of the RASP transformer-programming language.">RASP-L</span> program (<a href="../part2/f2-length-generalization.html">F.2</a>). "Short program in the transformer's language" is MDL with the prior set to the transformer.</li>
+      <li><strong>Priors can be installed.</strong> Hu et al. (2025) pre-pretrain on \(k\)-Shuffle Dyck and cut a 1B model's token budget 33% (<a href="../foundations/04-counter-and-dyck.html">§0.4</a>): in MDL terms they hand the model a short, well-matched code before it sees text.</li>
+      <li><strong>Grokking is delayed compression.</strong> The grokking transition (<a href="../part2/f3-grokking.html">F.3</a>; Nanda et al.) is the moment training swaps a long memorizing description for a short generalizing one, the two-part code finding its real minimum late.</li>
+    </ul>
+
+    <h2>5 · The limit, and the caveats</h2>
+    <ul>
+      <li><strong>The ideal is uncomputable.</strong> Kolmogorov complexity and Solomonoff induction (<a href="../foundations/08-compression-and-information.html">§0.8</a>) are the perfect priors, and unreachable; every trained model is a computable upper bound on them.</li>
+      <li><strong>The prior must be right.</strong> MDL generalizes well only when the description language matches the data's structure. A transformer whose cheap programs are the wrong shape will confidently learn the wrong short rule.</li>
+      <li><strong>Shortness is not truth.</strong> The shortest fitting hypothesis is the best <em>bet</em>, not a guarantee; adversarial or genuinely complex data defeats it.</li>
+    </ul>
+
+    <h2>6 · Connections</h2>
+    <ul>
+      <li><strong>Closes the triangle.</strong> Recognition is dynamic programming (<a href="../foundations/03-chomsky-hierarchy.html">§0.3</a>), prediction is compression (<a href="31-language-modeling-is-compression.html">3.1</a>), and compression-via-MDL is generalization (here): three sides of one object, structure.</li>
+      <li><strong>Empirics.</strong> The correlation of <a href="32-compression-is-intelligence.html">3.2</a> is what MDL predicts; the scaling optimum of <a href="31-language-modeling-is-compression.html">3.1</a> is the two-part code at work.</li>
+      <li><strong>Hard companion.</strong> The Chomsky-hierarchy generalization study (<a href="../part2/f1-chomsky-hierarchy.html">F.1</a>) is the 0/1 version of this probabilistic account.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That MDL's two-part code is the adjusted compression rate of 3.1; that \(L(\text{model})\) for a language is its grammar/automaton size, the descriptional ruler, so short formal structure means sample-efficient, length-generalizing learning; that inductive bias is just the choice of description language (RASP-L programs, installed priors, grokking as late compression); and that the ideal prior (Kolmogorov/Solomonoff) is the uncomputable north star every model approximates. Recognition, dynamic programming, and compression are one framework seen three ways.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var C = document.getElementById("mdlC"), out = document.getElementById("mdlOut");
+      function render() {
+        var c = +C.value;                       // model complexity 1..100
+        // L(model) grows with complexity; L(data|model) falls as model fits better (diminishing)
+        var Lmodel = 4 + c * 1.6;
+        var Ldata = 30 + 320 * Math.exp(-0.06 * c);
+        var total = Lmodel + Ldata;
+        var W = 470, H = 240, pad = 40;
+        function X(cc) { return pad + (cc - 1) / 99 * (W - 2 * pad); }
+        var ymax = 380;
+        function Y(v) { return H - pad - Math.min(v, ymax) / ymax * (H - 2 * pad); }
+        function curve(fn, col, dash) {
+          var pts = [];
+          for (var cc = 1; cc <= 100; cc += 1) pts.push(X(cc).toFixed(1) + "," + Y(fn(cc)).toFixed(1));
+          return "<polyline points='" + pts.join(" ") + "' fill='none' stroke='" + col + "' stroke-width='2.2' " + (dash ? "stroke-dasharray='5 4'" : "") + "/>";
+        }
+        var fM = function (cc) { return 4 + cc * 1.6; };
+        var fD = function (cc) { return 30 + 320 * Math.exp(-0.06 * cc); };
+        var fT = function (cc) { return fM(cc) + fD(cc); };
+        // minimum of total
+        var best = 1, bestv = Infinity;
+        for (var cc = 1; cc <= 100; cc += 0.5) { var v = fT(cc); if (v < bestv) { bestv = v; best = cc; } }
+        var svg = "<svg width='100%' viewBox='0 0 " + W + " " + H + "' style='max-width:520px'>";
+        svg += "<rect x='" + pad + "' y='" + pad + "' width='" + (W - 2 * pad) + "' height='" + (H - 2 * pad) + "' fill='none' stroke='var(--border)'/>";
+        svg += curve(fM, "var(--accent)", true);
+        svg += curve(fD, "#64748b", true);
+        svg += curve(fT, "var(--accent-2)", false);
+        // MDL optimum
+        svg += "<line x1='" + X(best) + "' y1='" + pad + "' x2='" + X(best) + "' y2='" + (H - pad) + "' stroke='var(--accent-2)' stroke-dasharray='3 3' opacity='.6'/>";
+        svg += "<circle cx='" + X(best) + "' cy='" + Y(bestv) + "' r='4.5' fill='var(--accent-2)'/>";
+        // current selection marker on total
+        svg += "<circle cx='" + X(c) + "' cy='" + Y(total) + "' r='6' fill='var(--accent)' stroke='#fff' stroke-width='1.5'/>";
+        svg += "<text x='" + (pad + 6) + "' y='" + (pad + 14) + "' font-size='10' fill='var(--accent)' font-family='sans-serif'>L(model)</text>";
+        svg += "<text x='" + (pad + 6) + "' y='" + (pad + 28) + "' font-size='10' fill='#64748b' font-family='sans-serif'>L(data | model)</text>";
+        svg += "<text x='" + (pad + 6) + "' y='" + (pad + 42) + "' font-size='10' fill='var(--accent-2)' font-family='sans-serif'>total</text>";
+        svg += "<text x='" + X(8) + "' y='" + (H - pad + 14) + "' font-size='9' text-anchor='middle' fill='var(--muted)' font-family='sans-serif'>too simple</text>";
+        svg += "<text x='" + X(92) + "' y='" + (H - pad + 14) + "' font-size='9' text-anchor='middle' fill='var(--muted)' font-family='sans-serif'>memorizes</text>";
+        svg += "<text x='8' y='" + (H / 2) + "' font-size='10' text-anchor='middle' fill='var(--muted)' font-family='sans-serif' transform='rotate(-90 8 " + (H / 2) + ")'>total bits</text>";
+        svg += "</svg>";
+        var region = c < best - 12 ? "underfitting: the grammar is too small to encode the data" :
+                     c > best + 12 ? "overfitting: the model is a costly lookup table" :
+                     "near the MDL optimum: the shortest description that fits, the one that generalizes";
+        out.innerHTML = svg +
+          "<div style='font-family:var(--sans);font-size:.88rem;margin-top:4px'>total = <b>" + total.toFixed(0) + "</b> bits &nbsp;·&nbsp; optimum at complexity <b>" + best.toFixed(0) + "</b></div>" +
+          "<div style='font-family:var(--sans);font-size:.82rem;color:var(--text-soft);margin-top:2px'>" + region + ".</div>";
+      }
+      C.oninput = render; render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>H.3 Arithmetic via causal mediation</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/h3-arithmetic-mediation";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread H</span>
+    <h1>H.3 Arithmetic via causal mediation</h1>
+    <p class="lead">Probing tells you <em>where</em> a feature lives; it cannot tell you whether the model <em>uses</em> it. Stolfo, Belinkov &amp; Sachan apply causal mediation analysis to arithmetic in language models, intervening on activations to trace the route numerical information actually takes, and find a clean attention-then-MLP pipeline.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2305.15054 · source slug <code>stolfo_arithmetic_mechanistic</code> · Stolfo, Belinkov &amp; Sachan, EMNLP 2023 (ETH Zürich / Technion)</div>
+      <p class="claim">Using causal mediation, the paper traces arithmetic in LMs: early layers process operands and the operator at their own positions; attention then transfers the query-relevant information to the final token; and late MLP modules there write the result into the residual stream. The pathway is specific to arithmetic, differing from number retrieval and factual recall.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2305.15054" target="_blank" rel="noopener">arXiv 2305.15054</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+        <a class="chip" href="../part4/44-analysis-methods.html">4.4 Analysis methods</a>
+        <a class="chip" href="h2-symbolic-reasoning.html">H.2 Symbolic reasoning</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>When a model answers "what is \(15\times 12\)?", which parts of the network did the work, and in what order? Attention maps and probes can suggest answers but are famously easy to over-read. Causal mediation analysis raises the bar: it <em>intervenes</em> on the model's internals and measures the effect on the output, so a component earns credit only if changing it changes the answer. Applied to arithmetic, it turns a vague "the MLPs compute" intuition into a localized, testable circuit, and a template for studying any input-to-answer computation.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/h3-flow.png" alt="Flow of numerical information: early layers process operands and operator (A); attention transfers info to the final token (B); late MLPs generate the result (C).">
+      <figcaption><span class="figsrc">Figure 1 · Stolfo, Belinkov &amp; Sachan, EMNLP 2023 · <a href="https://arxiv.org/abs/2305.15054" target="_blank" rel="noopener">arXiv:2305.15054</a></span> The traced pathway: (A) operands and operator are processed by early layers at their token positions; (B) attention conveys the relevant information to the end of the sequence; (C) late MLP modules at the final token write result-related information into the residual stream.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>Treat the network as a <span class="term" data-tip="A directed graph from inputs to outputs in which internal components (attention heads, MLPs, neurons) are mediators whose effect on the output can be measured by intervention.">causal graph</span>. To measure a component's role, run the model on a query, then re-run it while replacing that component's activation with the value it would take on a contrasting query (for example, change one operand). The shift in the probability of the correct answer is the component's <em>indirect effect</em>.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(indirect effect via causal mediation)</span></div>
+      <p>For a mediator \(m\) (a layer, an attention module, an MLP, a neuron), the indirect effect is the change in the model's output distribution when \(m\)'s activation is set to its value under a counterfactual input while everything upstream is held at the original input. Large indirect effect = \(m\) is on the causal path from query to answer. This is the activation-patching logic of <a href="../part4/44-analysis-methods.html">4.4</a>, scored across components.</p>
+    </div>
+    <p>The study spans models of several sizes (GPT-J 6B, Pythia-2.8B, LLaMA-7B, and the arithmetic-tuned Goat) and probes both two-operand and three-operand queries.</p>
+
+    <h2>3 · The key idea: a three-stage pipeline</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Finding <span class="mb-name">(Stolfo et al. 2023)</span></div>
+      <ul>
+        <li><strong>A · Operand/operator processing.</strong> Early layers, at the positions of the numbers and the operator, build the representations the computation needs.</li>
+        <li><strong>B · Information transfer.</strong> The attention mechanism carries that query-relevant information from mid-sequence early layers to the <em>final</em> token position, where the answer will be emitted.</li>
+        <li><strong>C · Result generation.</strong> A set of <em>late MLP modules</em> at the last position consume the transferred information and write result-related content into the residual stream, which the unembedding turns into the predicted number.</li>
+      </ul>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the interventions show)</span></div>
+      <p>The clearest signal is what happens when you hold the answer fixed. The relative importance of the last-token late MLPs (their share of the total MLP indirect effect) is large when the operands vary freely but collapses when the two prompts are chosen to give the same result, confirming those MLPs carry the result rather than the operands.</p>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Model</th><th>RI, operands free</th><th>RI, result fixed</th></tr></thead>
+          <tbody>
+            <tr><td>GPT-J 6B</td><td>40.2%</td><td>4.4%</td></tr>
+            <tr><td>Pythia-2.8B</td><td>43.2%</td><td>5.8%</td></tr>
+            <tr><td>LLaMA-7B</td><td>36.1%</td><td>7.5%</td></tr>
+            <tr><td>Goat</td><td>33.5%</td><td>7.4%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The pathway is specific to arithmetic: the same late-MLP site accounts for only \(8.7\%\) of the effect on number retrieval and \(4.2\%\) on factual recall. Among the top 400 neurons at layer 19, arithmetic with digits and with number words overlap \(50\%\), but arithmetic overlaps number retrieval by only \(22\%\) to \(23\%\) and factual recall by \(9\%\) to \(10\%\), no more than the \(9.8\%\) expected by chance. The attention transfer peaks at layer 13; the result-writing MLPs peak at layers 19 to 20.</p>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(specificity: it is really arithmetic)</span></div>
+      <p>To rule out a generic "late MLPs do everything" story, the authors compare arithmetic against retrieving a number stated in the prompt and against factual-knowledge queries. The indirect-effect profiles differ, and the top contributing neurons overlap only partially, so the late-MLP result-generation stage is specific to arithmetic, not an artifact of the measurement.</p>
+    </div>
+
+    <h3>See it: ablate a stage, lose the answer</h3>
+    <p>The pipeline is sequential: A feeds B feeds C. Disable any stage and the model can no longer produce the result, which is exactly the kind of causal dependency the indirect-effect measurements establish.</p>
+    <div class="widget" id="cm">
+      <div class="wtitle">🔧 Causal pipeline for "15 × 12 = ?"</div>
+      <div class="whelp">Toggle a stage off (simulating an intervention) and see whether result information can still reach the output.</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem"><input id="cmA" type="checkbox" checked> A · early layers process operands/operator</label>
+        <label style="font-family:var(--sans);font-size:.85rem"><input id="cmB" type="checkbox" checked> B · attention transfers to last token</label>
+        <label style="font-family:var(--sans);font-size:.85rem"><input id="cmC" type="checkbox" checked> C · late MLPs generate the result</label>
+      </div>
+      <div id="cmOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not the exact arithmetic algorithm.</strong> It localizes <em>where</em> and <em>when</em> arithmetic information flows, not the precise function the late MLPs compute to get the digits.</li>
+      <li><strong>Pretrained models, not trained-to-solve.</strong> The subjects are general LMs answering arithmetic, so accuracy is imperfect; the trace is of the mechanism such models use, warts included.</li>
+      <li><strong>Mediation needs good counterfactuals.</strong> The conclusions depend on sensible contrasting inputs; the method measures effects relative to those interventions.</li>
+      <li><strong>Localization is approximate.</strong> "Early layers", "late MLPs" are population statements across components, not a single canonical neuron.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Method backbone.</strong> Causal mediation / activation patching is the engine of <a href="../part4/44-analysis-methods.html">4.4</a> and underlies the validations in <a href="h2-symbolic-reasoning.html">H.2</a> and <a href="h4-grokked-reasoners.html">H.4</a>.</li>
+      <li><strong>Arithmetic elsewhere.</strong> Complements the behavioral collapse of <a href="f4-compositionality-limits.html">F.4</a> and the algorithm-diversity caution of <a href="h1-clock-and-pizza.html">H.1</a>.</li>
+      <li><strong>Probing's limits.</strong> A concrete demonstration of why correlation-only probing needs a causal companion.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Causal mediation analysis intervenes on internal activations and scores each component by its indirect effect on the answer. For arithmetic it reveals a three-stage pipeline: early layers process the operands and operator (A), attention transfers the information to the final token (B), and late MLP modules generate the result there (C), a pathway shown to be specific to arithmetic rather than shared with retrieval or factual recall.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var A = document.getElementById("cmA"), B = document.getElementById("cmB"), C = document.getElementById("cmC"), out = document.getElementById("cmOut");
+      function box(label, on, sub) {
+        return "<div style='flex:1;min-width:130px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:" +
+          (on ? "var(--bg-elev)" : "rgba(220,38,38,.08)") + ";opacity:" + (on ? 1 : .55) + "'>" +
+          "<div style='font-family:var(--sans);font-weight:700;font-size:.85rem;color:" + (on ? "var(--accent)" : "#dc2626") + "'>" + label + (on ? "" : " ✕") + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.76rem;color:var(--text-soft);margin-top:3px'>" + sub + "</div></div>";
+      }
+      function render() {
+        var a = A.checked, b = B.checked, c = C.checked, ok = a && b && c;
+        out.innerHTML =
+          "<div style='display:flex;gap:10px;align-items:stretch;flex-wrap:wrap'>" +
+          box("A operands", a, "early layers @ number/operator positions") +
+          "<div style='display:flex;align-items:center;color:var(--muted)'>▸</div>" +
+          box("B transfer", b, "attention → final token") +
+          "<div style='display:flex;align-items:center;color:var(--muted)'>▸</div>" +
+          box("C result", c, "late MLPs → residual stream") +
+          "</div>" +
+          "<div style='font-family:var(--sans);font-size:.9rem;margin-top:10px;font-weight:700;color:" + (ok ? "var(--accent-2)" : "#dc2626") + "'>" +
+          (ok ? "Output: 180  ✓ result information reaches the unembedding"
+              : "Output: ✗ broken, the missing stage severs the causal path (large indirect effect)") + "</div>";
+      }
+      [A, B, C].forEach(function (x) { x.onchange = render; });
+      render();
+    })();
+  </script>
+</body>
+</html>

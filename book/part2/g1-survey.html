@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>G.1 The synthesizing survey</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/g1-survey";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread G</span>
+    <h1>G.1 The synthesizing survey</h1>
+    <p class="lead">The expressivity literature looks contradictory: one paper says transformers can't do parity, another builds one that does; one says \(\mathsf{AC}^0\), another \(\mathsf{TC}^0\). This survey shows they are all correct, they just assume different transformers. It is the map that reconciles the whole of Part II.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2311.00208 · source slug <code>survey_transformers_formal_langs</code> · Strobl, Merrill, Weiss, Chiang &amp; Angluin, TACL 2024 (Umeå / NYU / EPFL / Notre Dame / Yale)</div>
+      <p class="claim">Expressivity results for transformers depend on three modelling choices, attention type (soft / average-hard / unique-hard), numerical precision (infinite / \(O(\log n)\) / fixed), and positional encoding, and the survey organizes every major result by these axes. Read this way the apparent contradictions vanish: each theorem describes a different point in the design space, and most realistic settings land at uniform \(\mathsf{TC}^0 = \mathsf{FO(M)}\).</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2311.00208" target="_blank" rel="noopener">arXiv 2311.00208</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuits</a>
+        <a class="chip" href="../foundations/07-logic-descriptive-complexity.html">0.7 Logic</a>
+        <a class="chip" href="a2-hard-attention-ac0.html">A.2 to A.4 Upper bounds</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>This is the chapter that makes the rest of Part II hang together. Without it, the upper bounds (A.2 to A.4), the constructions (B.2, B.4), and the state-tracking results (C.1 to C.3) read as a pile of incomparable claims. The survey supplies the coordinate system: once you know which attention type, precision, and positional encoding a theorem assumes, you can place it on the map and see exactly why it agrees or disagrees with its neighbors. It is also where the book's <em>three rulers</em> (memory, parallel depth, description length) get tied to the literature.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/g1-map.png" alt="Diagram of relationships among language classes (regular, star-free, AC0, TC0, context-free) discussed in the survey.">
+      <figcaption><span class="figsrc">Figure 1 · Strobl, Merrill, Weiss, Chiang &amp; Angluin, TACL 2024 · <a href="https://arxiv.org/abs/2311.00208" target="_blank" rel="noopener">arXiv:2311.00208</a></span> The relationships among the language and circuit classes that transformer variants are placed into, the map the survey assembles from the scattered results.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(the three axes of the design space)</span></div>
+      <ul>
+        <li><strong>Attention type.</strong> <em>Unique-hard</em> (one position, A.2), <em>average-hard / saturated</em> (uniform over the argmax, A.3), or <em>soft</em> (softmax).</li>
+        <li><strong>Precision.</strong> <em>Infinite</em> (unrealistic, can be Turing-like with extras), \(O(\log n)\) (the realistic regime), or <em>fixed</em>.</li>
+        <li><strong>Positional encoding.</strong> None, absolute, relative, or special schemes, which can add or remove order-sensitivity and length generalization.</li>
+      </ul>
+    </div>
+    <p>Each combination has a known (or conjectured) placement in the circuit/logic hierarchy. The contradictions in the folklore are almost always two papers reading off different combinations.</p>
+
+    <h2>3 · The key idea: one map for many theorems</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Synthesis <span class="mb-name">(Strobl et al. 2024)</span></div>
+      <ul>
+        <li><strong>Unique-hard attention</strong> ⊆ \(\mathsf{AC}^0\): no PARITY, no Dyck (A.2).</li>
+        <li><strong>Saturated / log-precision soft attention</strong> ⊆ uniform \(\mathsf{TC}^0 = \mathsf{FO(M)}\): counting, MAJORITY, Dyck-1, but no \(\mathsf{NC}^1\)-hard state tracking (A.3, A.4).</li>
+        <li><strong>Constructions</strong> like exact PARITY (B.2) live <em>inside</em> these bounds; the "limitation" was about robustness/confidence, not the class.</li>
+        <li><strong>The realistic transformer</strong>, soft attention, \(O(\log n)\) precision, lands at \(\mathsf{TC}^0\); this is the number to remember.</li>
+      </ul>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the survey and the three rulers)</span></div>
+      <p>The survey grades models by the <em>circuit</em> ruler (parallel depth, <a href="../foundations/06-circuit-complexity.html">0.6</a>) and the <em>logic</em> ruler (<a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>). The book adds the <em>Chomsky</em> ruler (memory, <a href="../foundations/03-chomsky-hierarchy.html">0.3</a>) and the <em>compression</em> ruler (description length, <a href="../foundations/08-compression-and-information.html">0.8</a>). All four agree on the same picture: a single forward pass is shallow and parallel, so its reach is \(\mathsf{TC}^0\), and escaping that needs depth (<a href="d2-parallel-log-depth.html">D.2</a>) or serial chain-of-thought (<a href="d3-chain-of-thought.html">D.3</a>).</p>
+    </div>
+
+    <h3>See it: pick a transformer, read its class</h3>
+    <p>Choose an attention type and a precision and the map returns the resulting class and a representative thing it can or cannot do. This is the survey's reconciliation in miniature.</p>
+    <div class="widget" id="map">
+      <div class="wtitle">🗺️ Design choices → expressivity class</div>
+      <div class="whelp">Most realistic settings collapse to TC⁰; the extremes explain the "contradictions".</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">attention:
+          <select id="mapA" style="font-family:var(--mono);padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+            <option value="uh">unique-hard</option>
+            <option value="sat" selected>saturated / soft</option>
+          </select>
+        </label>
+        <label style="font-family:var(--sans);font-size:.85rem">precision:
+          <select id="mapP" style="font-family:var(--mono);padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+            <option value="log" selected>O(log n)</option>
+            <option value="inf">infinite</option>
+          </select>
+        </label>
+      </div>
+      <div id="mapOut" style="margin-top:12px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not the final word.</strong> Several placements are conjectural (resting on \(\mathsf{TC}^0\neq\mathsf{NC}^1\)) or known only for idealized models.</li>
+      <li><strong>Expressivity, not learning.</strong> The map says what is representable; it does not predict what gradient descent learns or generalizes (Parts F, H).</li>
+      <li><strong>One forward pass.</strong> The classification is for a single pass; chain-of-thought changes the object (<a href="d3-chain-of-thought.html">D.3</a>).</li>
+      <li><strong>Idealizations.</strong> Real softmax, finite width, and learned positional encodings all blur the clean boundaries.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The whole thread it reconciles.</strong> Upper bounds (<a href="a2-hard-attention-ac0.html">A.2</a> to <a href="a4-logic-for-transformers.html">A.4</a>), constructions (<a href="b2-overcoming-limitation.html">B.2</a>, <a href="b4-rasp.html">B.4</a>), state tracking (<a href="c1-shortcuts-to-automata.html">C.1</a> to <a href="c3-illusion-of-state.html">C.3</a>), parallelism (<a href="d1-representational-strengths.html">D.1</a>, <a href="d2-parallel-log-depth.html">D.2</a>).</li>
+      <li><strong>The rulers.</strong> Circuits (<a href="../foundations/06-circuit-complexity.html">0.6</a>), logic (<a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>), memory (<a href="../foundations/03-chomsky-hierarchy.html">0.3</a>), compression (<a href="../foundations/08-compression-and-information.html">0.8</a>).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That the seemingly contradictory expressivity results are one consistent picture once indexed by attention type, precision, and positional encoding, and that the realistic transformer (soft attention, \(O(\log n)\) precision) sits at uniform \(\mathsf{TC}^0 = \mathsf{FO(M)}\). This survey is the map for Part II, and it agrees with all four of the book's rulers.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var A = document.getElementById("mapA"), P = document.getElementById("mapP"), out = document.getElementById("mapOut");
+      function render() {
+        var cls, can, cant, note;
+        if (A.value === "uh") {
+          cls = "AC⁰"; can = "AND/OR over local windows, simple pattern matching";
+          cant = "PARITY, MAJORITY, Dyck"; note = "Unique-hard attention is one pointer per head (A.2); precision barely matters here.";
+        } else if (P.value === "inf") {
+          cls = "above TC⁰ (idealized)"; can = "more, with infinite precision and extra assumptions";
+          cant = "nothing cleanly, this regime is unrealistic"; note = "Infinite precision is where the scary 'transformers are Turing-complete' headlines come from; it does not model real hardware.";
+        } else {
+          cls = "uniform TC⁰ = FO(M)"; can = "counting, MAJORITY, sorting, Dyck-1, arithmetic";
+          cant = "S₅ word problem and other NC¹-hard state tracking (one pass)"; note = "This is the realistic transformer: soft attention, O(log n) precision (A.3, A.4). Remember this number.";
+        }
+        out.innerHTML =
+          "<div style='font-family:var(--sans);font-size:1.05rem;font-weight:700'>Class: <span style='color:var(--accent-2)'>" + cls + "</span></div>" +
+          "<div style='font-family:var(--sans);font-size:.85rem;margin-top:6px'><b>Can:</b> " + can + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.85rem;margin-top:2px'><b>Cannot:</b> " + cant + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.8rem;color:var(--text-soft);margin-top:6px'>" + note + "</div>";
+      }
+      A.onchange = render; P.onchange = render; render();
+    })();
+  </script>
+</body>
+</html>

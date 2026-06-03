@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1.1 RNNs &amp; LSTMs as machines</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part1/11-rnn-lstm-as-machines";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part I · The learners</span>
+    <h1>1.1 RNNs &amp; LSTMs as machines</h1>
+    <p class="lead">A recurrent network reads a string left to right while carrying a hidden state. That is exactly the shape of an automaton (<a href="../foundations/02-regular-languages-and-automata.html">0.2</a>). So the natural question is not "is an RNN a neural network?" but "what kind of machine is it?" The answer turns on one detail: how much its state can remember, and whether that memory can <em>grow</em> with the input.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites &amp; where this sits</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/02-regular-languages-and-automata.html">0.2 Automata</a>
+        <a class="chip" href="../foundations/04-counter-and-dyck.html">0.4 Counter &amp; Dyck</a>
+      </div>
+      <p style="margin:.6em 0 0">We map three recurrent architectures (simple RNN, GRU, LSTM) onto the machine ruler of Part 0. General deep-learning background is enough.</p>
+    </div>
+
+    <h2>A recurrent net is a state machine</h2>
+    <p>The simplest recurrent network, the Elman or "vanilla" RNN, maintains a hidden vector \(h_t\) and updates it one token at a time.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(simple RNN)</span></div>
+      <p>Given input vectors \(x_1,\dots,x_n\), a simple RNN computes</p>
+      <p style="text-align:center">\[ h_t \;=\; \tanh\!\big(W h_{t-1} + U x_t + b\big), \qquad h_0 = \mathbf{0}, \]</p>
+      <p>and reads off a prediction from \(h_n\) (or from each \(h_t\)). The vector \(h_t \in \mathbb{R}^m\) is the entire memory: it is the analogue of the automaton's current state.</p>
+    </div>
+    <p>Compare this with a DFA's \(\delta : Q \times \Sigma \to Q\). The RNN's "transition function" is \(h_{t-1} \mapsto \tanh(W h_{t-1} + U x_t + b)\). The difference is that \(Q\) is finite while \(\mathbb{R}^m\) is not, so the natural follow-up is: how many states does an RNN <em>effectively</em> have?</p>
+
+    <h2>Finite precision collapses to finite state</h2>
+    <p>On real hardware \(h_t\) is stored in \(p\) bits per coordinate, so it can take at most \(2^{pm}\) distinct values. A machine with finitely many states that updates deterministically per symbol is a DFA.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Proposition <span class="mb-name">(finite-precision RNNs are finite-state)</span></div>
+      <p>Any recurrent network with \(p\)-bit precision and \(m\) hidden units realizes a deterministic finite automaton with at most \(2^{pm}\) states. Hence with fixed precision it recognizes only <span class="term" data-term="regular language">regular languages</span>.</p>
+    </div>
+    <p>The same conclusion arrives a second way even at infinite precision, through <em>saturation</em>. As weight norms grow, \(\tanh\) is pushed to \(\pm 1\); in the limit the activations become discrete. Merrill (2019) calls this the <span class="term" data-tip="The network obtained by sending all activation functions to their saturated limits (tanh to sign, sigmoid to step).">saturated</span> network and shows a saturated simple RNN is exactly a finite automaton. The interesting power, then, must come from a state that is allowed to grow without saturating.</p>
+
+    <h2>The LSTM: an additive cell that can count</h2>
+    <p>The LSTM adds a second state, the <strong>cell</strong> \(c_t\), whose update is <em>additive</em> rather than squashed. That single change is what lets it count.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(LSTM, gates abbreviated)</span></div>
+      <p>With input/forget/output gates \(i_t, f_t, o_t \in (0,1)^m\) (each a sigmoid of \(h_{t-1}, x_t\)) and candidate \(\tilde c_t = \tanh(\cdot)\),</p>
+      <p style="text-align:center">\[ c_t \;=\; f_t \odot c_{t-1} \;+\; i_t \odot \tilde c_t, \qquad h_t \;=\; o_t \odot \tanh(c_t). \]</p>
+      <p>The cell line \(c_t\) is a gated running sum. If the gates saturate to \(f_t=1, i_t=1\), then \(c_t = c_{t-1} + \tilde c_t\): an accumulator with no upper bound.</p>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(why LSTMs count and GRUs do not)</span></div>
+      <p>Weiss, Goldberg &amp; Yahav (2018) show empirically and theoretically that LSTMs (and ReLU-RNNs) recognize \(a^nb^n\) and \(a^nb^nc^n\) by using the cell as a counter: \(+1\) on each \(a\), \(-1\) on each \(b\). A <span class="term" data-tip="Gated Recurrent Unit: an RNN whose state update is a convex interpolation between old and new state.">GRU</span> cannot: its update \(h_t = (1-z_t)\odot h_{t-1} + z_t \odot \tilde h_t\) is a <em>convex combination</em>, so the state stays inside the bounded hull of past states and cannot accumulate. The lesson: unbounded counting needs an unsquashed, additive memory.</p>
+    </div>
+
+    <h2>Watch the cell count</h2>
+    <p>Feed the counter symbols. On <code>a</code> it adds \(1\), on <code>b</code> it subtracts \(1\); the string \(a^nb^n\) is accepted when the count returns to \(0\) having never gone negative. This is the mechanism an LSTM learns, made explicit.</p>
+    <div class="widget" id="cnt">
+      <div class="wtitle">🔢 The counter cell (LSTM-style)</div>
+      <div class="whelp">Type a string of a's and b's. The trace is the cell value; accept needs it to end at 0 and never dip below 0.</div>
+      <div class="controls">
+        <input id="cntIn" type="text" value="aaabbb" size="22" aria-label="string of a and b">
+        <button data-fill="aaabbb">aaabbb</button>
+        <button data-fill="aabbb">aabbb</button>
+        <button data-fill="abab">abab</button>
+      </div>
+      <div id="cntOut"></div>
+    </div>
+
+    <h2>The formal hierarchy of recurrent nets</h2>
+    <p>Merrill et al. (2020) organize RNN variants by two ideas: <span class="term" data-tip="A recurrent net whose state update can be tracked by a weighted finite automaton; such nets cannot count without bound.">rational recurrence</span> and how much memory the state encodes. The picture that results:</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Architecture</th><th>Memory behavior</th><th>Lands near</th></tr></thead>
+        <tbody>
+          <tr><td>Simple RNN / GRU (saturated)</td><td>bounded, convex state</td><td>regular languages</td></tr>
+          <tr><td>LSTM (saturated)</td><td>additive cell = unbounded counter</td><td>counter languages (\(a^nb^n\), \(a^nb^nc^n\))</td></tr>
+          <tr><td>RNN + external stack</td><td>genuine pushdown memory</td><td>context-free</td></tr>
+          <tr><td>RNN + read/write tape</td><td>unbounded random-access memory</td><td>up the hierarchy (Turing-like)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>This matches the empirical map of Delétang et al. (2023): plain RNNs/GRUs handle (most of) the regular rung, LSTMs add counter languages, and climbing to context-free needs structured memory (a stack or tape), not just more hidden units. Counting is not the same skill as nesting: a counter tracks one number, a stack remembers an ordered history.</p>
+
+    <div class="callout tip">
+      <div class="ct">Scorecard: counting, modular counting, and stacks</div>
+      <ul>
+        <li><strong>Counting (cardinality).</strong> The LSTM's additive cell is an unbounded counter, so it recognizes \(a^nb^n\) and \(a^nb^nc^n\) (Weiss et al. 2018); a simple RNN or GRU cannot, because its squashed, convex state stays bounded. See <a href="../foundations/04-counter-and-dyck.html">0.4</a>, <a href="../part2/e1-rnn-hierarchy.html">E.1</a>, and the transformer contrast in <a href="../part2/b1-recognizing-fls.html">B.1</a>.</li>
+        <li><strong>Modular counting (parity, mod \(k\)).</strong> Easy for every recurrent net: parity is a two-state automaton, and a finite-precision RNN <em>is</em> a DFA, so it just cycles through states. Delétang et al. report RNN and LSTM at 100% on Parity Check (<a href="../part2/f1-chomsky-hierarchy.html">F.1</a>), exactly the task transformers fail. Periodicity is what recurrence is built for.</li>
+        <li><strong>Stacks / nesting (Dyck-2).</strong> A bare RNN or LSTM has no stack, so unbounded nesting is out of reach; they handle <em>bounded</em>-depth Dyck with near-optimal memory (Hewitt et al. 2020, <a href="../part2/e1-rnn-hierarchy.html">E.1</a>), and only an RNN plus an external stack reaches the full context-free rung. Tracking one number is not the same as remembering an ordered history.</li>
+      </ul>
+    </div>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the precision caveat that recurs all book)</span></div>
+      <p>Every "RNNs are weak" or "LSTMs can count" claim is implicitly about a precision model. With true real-number arithmetic and unbounded time, RNNs are Turing-complete (Siegelmann &amp; Sontag 1992); with fixed precision they are finite-state. The realistic regime, bounded precision but a magnitude that can grow with \(n\), is what makes "LSTM = counter" the right practical statement.</p>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That a recurrent net is an automaton whose state lives in \(\mathbb{R}^m\); that fixed precision or saturation makes a simple RNN/GRU finite-state (regular); that the LSTM's additive cell is an unbounded counter, so LSTMs recognize counter languages while GRUs cannot; the rational-recurrence hierarchy of Merrill et al.; and the precision caveat behind all such claims. Next: <a href="12-the-transformer-precisely.html">1.2</a>, a model with no recurrence at all.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var input = document.getElementById("cntIn"), out = document.getElementById("cntOut");
+      document.querySelectorAll("#cnt button[data-fill]").forEach(function (b) {
+        b.onclick = function () { input.value = b.getAttribute("data-fill"); render(); };
+      });
+      function render() {
+        var s = (input.value || "").replace(/[^ab]/g, "");
+        var c = 0, neg = false, vals = [0];
+        for (var i = 0; i < s.length; i++) { c += s[i] === "a" ? 1 : -1; if (c < 0) neg = true; vals.push(c); }
+        var accept = !neg && c === 0 && s.length > 0;
+        var maxv = Math.max(1, Math.max.apply(null, vals));
+        var bars = vals.map(function (v, i) {
+          var h = Math.round((v / maxv) * 70);
+          var col = v < 0 ? "#f87171" : "var(--accent)";
+          var label = i === 0 ? "0" : s[i - 1];
+          return "<div style='display:flex;flex-direction:column;align-items:center;gap:2px'>" +
+            "<div style='height:74px;display:flex;align-items:flex-end'><div style='width:18px;height:" + Math.max(2, h) + "px;background:" + col + ";border-radius:3px 3px 0 0'></div></div>" +
+            "<div style='font-family:var(--mono);font-size:.7rem'>" + v + "</div>" +
+            "<div style='font-family:var(--mono);font-size:.66rem;color:var(--muted)'>" + label + "</div></div>";
+        }).join("");
+        out.innerHTML = "<div style='display:flex;gap:4px;align-items:flex-end;overflow:auto;padding:4px 0'>" + bars + "</div>" +
+          "<p style='margin:.5em 0 0'>cell ends at <b>" + c + "</b>" + (neg ? ", went negative" : "") + " &nbsp; " +
+          "<span class='verdict " + (accept ? "accept" : "reject") + "'>" + (accept ? "accept" : "reject") + "</span></p>";
+      }
+      input.oninput = render; render();
+    })();
+  </script>
+</body>
+</html>

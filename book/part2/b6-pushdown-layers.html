@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>B.6 Pushdown layers: recursion via a stack tape</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/b6-pushdown-layers";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread B</span>
+    <h1>B.6 Pushdown layers: recursion via a stack tape</h1>
+    <p class="lead">A pushdown automaton tracks nesting with a stack (<a href="../foundations/03a-context-free-languages.html">0.3.1</a>); self-attention has no such mechanism, so it learns recursive structure slowly and brittly. Murty, Sharma, Andreas &amp; Manning bolt a differentiable stack onto attention, a "stack tape" of per-token depths, and recover sample-efficient syntactic generalization.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2310.19089 · source slug <code>murty_pushdown_layers</code> · Murty, Sharma, Andreas &amp; Manning, EMNLP 2023 (Stanford / MIT)</div>
+      <p class="claim">A Pushdown Layer augments self-attention with a stack tape that stores estimated parse depths of every prefix token, updated autoregressively as words are predicted, and uses those depths to softly modulate attention (skip closed constituents). Trained on silver parses, it yields 3-5x more sample-efficient syntactic generalization at matched perplexity, as a drop-in attention replacement.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2310.19089" target="_blank" rel="noopener">arXiv 2310.19089</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/03a-context-free-languages.html">0.3.1 CFLs &amp; PDAs</a>
+        <a class="chip" href="../foundations/04-counter-and-dyck.html">0.4 Counter &amp; Dyck</a>
+        <a class="chip" href="b3-bounded-hierarchical.html">B.3 Bounded hierarchical (Dyck)</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Recursion, building complex phrases from simpler constituents, is the signature of human syntax, and of programs, proofs, and plans. The classical machine for it is a stack (a pushdown automaton). A transformer has no stack: it has a fixed set of layers and content-addressable attention, and Thread B shows it can only handle <em>bounded-depth</em> nesting, and even then learns it inefficiently. This paper takes the pragmatic route: rather than prove what attention can or cannot do, give it the missing mechanism and measure how much syntactic learning improves.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/b6-stacktape.png" alt="Diagram of pushdown layers: a stack tape featurizes an incremental parse as per-token depths, mapped to depth embeddings added to keys, and updated synchronously as each new word is predicted.">
+      <figcaption><span class="figsrc">Figure 1 · Murty, Sharma, Andreas &amp; Manning, EMNLP 2023 · <a href="https://arxiv.org/abs/2310.19089" target="_blank" rel="noopener">arXiv:2310.19089</a></span> (a) The stack tape featurizes an incremental parse as estimated token depths. (b) Depths become depth embeddings added to token keys, biasing attention toward the recursive structure. (c) The stack is updated synchronously with each newly predicted word via an attachment decision.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>The model is a <span class="term" data-tip="A language model that jointly models the word sequence and its syntactic parse, predicting structure as it predicts tokens.">syntactic language model</span>: it predicts the next word and, jointly, how that word attaches to the parse so far. The bookkeeping lives in a <em>stack tape</em>.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(stack tape)</span></div>
+      <p>After reading a prefix, the stack tape stores, for every token seen so far, an integer <em>depth</em>, its level in the incremental constituency parse. The tape is a featurization of the parser's stack: a token at depth \(0\) sits on top (still open for attachment), while tokens inside already-closed constituents have larger depths and are, in effect, buried.</p>
+    </div>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(synchronous update: shift or reduce)</span></div>
+      <p>When the model predicts a new word it makes a probabilistic <em>attachment</em> decision. <strong>Shift</strong> assigns the new token depth \(0\) (start a new constituent). <strong>Reduce</strong> attaches it by combining with one of the open constituents in the prefix, incrementing the depths of the tokens it closes off. The decision is made by the same network, so parsing and generation proceed in lockstep.</p>
+    </div>
+
+    <h2>3 · The key idea: let depth bias attention</h2>
+    <p>The stack tape would be inert if it did not feed back into computation. Pushdown Layers map each token's depth to a learned <em>depth embedding</em> and add it to that token's key before attention scores are computed. The effect is a soft, structural bias: a query can learn to prefer tokens at a particular depth, for instance the head word of the currently open constituent, and to "skip" tokens locked inside closed constituents.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Result <span class="mb-name">(Murty et al. 2023)</span></div>
+      <ul>
+        <li><strong>Sample efficiency.</strong> Trained on corpora annotated with silver constituency parses, Pushdown-LMs reach far better syntactic generalization at comparable perplexity. On the BLLIP-lg corpus they improve syntactic-generalization scores over standard Transformer LMs by <strong>5 to 13 points</strong> (and over other joint string-and-parse models by 0.3 to 4 points), and on a 100-million-token parsed-Wikipedia corpus (WikiTrees) they match an ordinary Transformer's syntactic generalization with <strong>3 to 5 times less data</strong>.</li>
+        <li><strong>Harder dependencies.</strong> Trained on depth-bounded Dyck strings and tested on deeper ones, Pushdown Transformers beat baseline LMs by <strong>over 25%</strong>, and on targeted syntactic-generalization suites the explicit depth signal helps most exactly where nesting is deep. For instance, agreement across a nested clause, "the <u>keys</u> to the cabinet in the hallway <u>are</u> (not <em>is</em>) missing", requires skipping the buried singular nouns to reach the plural subject, exactly what the depth bias encourages.</li>
+        <li><strong>Drop-in.</strong> It replaces standard self-attention. Finetuning GPT-2 medium with Pushdown Layers on an automatically parsed WikiText-103 yields 0.3 to 1 point gains on several GLUE text-classification tasks.</li>
+      </ul>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(a soft stack, not a real PDA)</span></div>
+      <p>The stack tape is an <em>estimate</em> of depth, learned and probabilistic, not an exact pushdown store. So this does not make a transformer formally context-free or lift the bounded-depth ceiling of <a href="b3-bounded-hierarchical.html">B.3</a>. What it does is supply the inductive bias a stack provides, which is what was missing for efficient syntactic learning.</p>
+    </div>
+
+    <h3>See it: the stack tape and which tokens stay reachable</h3>
+    <p>Type a bracketed phrase. Each token gets a depth from the running nesting level; tokens at the current open depth (top of stack) stay easy to attend to, while tokens sealed inside closed constituents are pushed down and "skipped". This is the bias the depth embeddings inject.</p>
+    <div class="widget" id="st">
+      <div class="wtitle">📚 Stack tape: depth per token, reachable vs. buried</div>
+      <div class="whelp">Brackets open/close constituents; words inherit the current depth. Lower bars = nearer the top of the stack = easier to attend to.</div>
+      <div class="controls">
+        <input id="stIn" type="text" value="( the dog ( in the park ) ) ran" spellcheck="false"
+          style="font-family:var(--mono);padding:6px 8px;border-radius:7px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text);width:300px">
+        <button id="stRand" class="primary">Example</button>
+      </div>
+      <div id="stOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not a new expressivity class.</strong> A learned, soft depth estimate is not an unbounded stack; the formal limits of Thread B still hold.</li>
+      <li><strong>Needs parse supervision.</strong> The gains come from training on (silver) constituency parses; this is a syntactic LM, not a from-scratch discovery of structure.</li>
+      <li><strong>Constituency-specific.</strong> The bias encodes a particular notion of phrase structure; other recursive formalisms would need a different tape.</li>
+      <li><strong>Perplexity is only matched, not beaten.</strong> The win is in <em>structural</em> generalization and sample efficiency, not raw likelihood.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The missing stack.</strong> Directly addresses the PDA gap from <a href="../foundations/03a-context-free-languages.html">0.3.1</a> and the bounded-depth Dyck results of <a href="b3-bounded-hierarchical.html">B.3</a>.</li>
+      <li><strong>Architecture as training technique.</strong> An architectural inductive bias for hierarchy, in the spirit of the positional-encoding and curriculum levers in <a href="../part4/43-training-techniques.html">4.3</a>.</li>
+      <li><strong>Recursion elsewhere.</strong> Complements the implicit recursive depth-bounded mechanism that emerges, unaided, in <a href="h2-symbolic-reasoning.html">H.2</a>.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Pushdown Layers give self-attention the stack it lacks: a stack tape records each token's estimated parse depth, updated by a shift/reduce attachment decision as words are generated, and depth embeddings bias attention toward open constituents while skipping closed ones. The payoff is 3-5x more sample-efficient syntactic generalization at matched perplexity, a soft inductive bias for recursion rather than a new formal capability.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var inp = document.getElementById("stIn"), out = document.getElementById("stOut");
+      var examples = [
+        "( the dog ( in the park ) ) ran",
+        "( ( a ( b c ) ) ( d e ) )",
+        "the ( cat ( that ( saw ( the mouse ) ) ) ) slept"
+      ], ei = 0;
+      function render() {
+        var raw = inp.value.trim().split(/\s+/).filter(Boolean);
+        var depth = 0, rows = [], maxd = 0;
+        raw.forEach(function (t) {
+          if (t === ")") depth = Math.max(0, depth - 1);
+          if (t !== "(" && t !== ")") { rows.push({ t: t, d: depth }); maxd = Math.max(maxd, depth); }
+          if (t === "(") depth += 1;
+        });
+        if (!rows.length) { out.innerHTML = "<span style='color:var(--muted)'>enter words and ( ) brackets</span>"; return; }
+        var curOpen = depth; // current top-of-stack depth after the prefix
+        var html = "<div style='display:flex;gap:4px;align-items:flex-end;flex-wrap:wrap'>";
+        rows.forEach(function (r) {
+          var reachable = r.d >= curOpen - 0; // tokens at or above current open depth
+          var h = 12 + r.d * 16;
+          var bg = r.d === Math.min.apply(null, rows.map(function (x) { return x.d; })) ? "var(--accent-2)" : (r.d <= curOpen ? "var(--accent)" : "#94a3b8");
+          html += "<div style='display:flex;flex-direction:column;align-items:center;gap:3px'>" +
+            "<div style='width:30px;height:" + h + "px;background:" + bg + ";border-radius:4px 4px 0 0;opacity:" + (r.d <= curOpen ? 1 : 0.5) + "'></div>" +
+            "<span style='font-family:var(--mono);font-size:.72rem;color:var(--text-soft)'>" + r.t + "</span>" +
+            "<span style='font-family:var(--mono);font-size:.66rem;color:var(--muted)'>d" + r.d + "</span></div>";
+        });
+        html += "</div>";
+        out.innerHTML = html +
+          "<div style='font-family:var(--sans);font-size:.8rem;color:var(--text-soft);margin-top:8px'>Max nesting depth = " + maxd +
+          ". Taller / faded bars are buried inside closed constituents and get skipped; short bright bars are near the top of the stack and stay easy to attend to.</div>";
+      }
+      inp.oninput = render;
+      document.getElementById("stRand").onclick = function () { ei = (ei + 1) % examples.length; inp.value = examples[ei]; render(); };
+      render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# OS cruft
+.DS_Store
+**/.DS_Store
+
+# Large reference PDFs at the repo root (textbooks / source papers, not part of the site)
+/*.pdf
+
+# Local paper PDFs are not redistributed; chapters link out to arXiv instead
+papers/*.pdf
+
+# Python cache (figure-generation helper)
+__pycache__/
+*.pyc

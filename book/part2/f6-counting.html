@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F.6 Can transformers count?</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/f6-counting";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread F</span>
+    <h1>F.6 Can transformers count?</h1>
+    <p class="lead">Counting how many times a token appears sounds like the easiest thing in the world, and a recurrent network does it with a single accumulator. A transformer does not have an accumulator, and it turns out the difficulty is governed by one sharp ratio: the model dimension versus the vocabulary size. Yehudai et al. locate a clean phase transition there; Zhang et al. show that for real LLMs the tokenizer can quietly destroy counting before the architecture even gets a chance.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2407.15160 · source slug <code>yehudai_count_to_n</code> · Yehudai, Kaplan, Dar, Rassin, Ghandeharioun, Geva &amp; Globerson (Tel Aviv / Google Research / NYU), 2024</div>
+      <p class="claim">Whether a transformer can exactly count tokens hinges on the relationship between its embedding dimension \(d\) and the vocabulary size \(m\). When \(d \ge m\), orthogonal token embeddings let a single attention layer compute an exact histogram and count perfectly. When \(m > d\), interference between non-orthogonal embeddings forces the weights to grow polynomially, which makes exact counting numerically unstable and practically unlearnable, a phase transition confirmed by training from scratch and visible as failures in state-of-the-art pretrained models.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2407.15160" target="_blank" rel="noopener">arXiv 2407.15160</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/04-counter-and-dyck.html">0.4 Counter &amp; Dyck</a>
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuit complexity (TC0)</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+        <a class="chip" href="d1-representational-strengths.html">D.1 Representational limits</a>
+        <a class="chip" href="b1-recognizing-fls.html">B.1 Recognizing FLs</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Counting is a building block of countless tasks: tallying, deduplication, majority voting, checking a quota, even arithmetic. It is also the textbook thing recurrent networks do effortlessly by incrementing a cell (<a href="e1-rnn-hierarchy.html">E.1</a>), and the thing transformers are reported to fail at out of distribution (the "how many words in this sentence" failures, and the compositional collapses of <a href="f4-compositionality-limits.html">F.4</a>). The value of this chapter is that the failure is not mysterious folklore: there is a precise resource, the embedding dimension relative to the vocabulary, that decides when counting is feasible at all.</p>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>Two concrete tasks make "counting" precise. In <strong>Query Count</strong>, the model reads a string and a query token, and must output how many times the query appeared. In <strong>Most Frequent Element</strong>, it must output the count of the most common token, which is the maximum over the histogram. The relevant resources are the model dimension \(d\), the vocabulary size \(m\) (number of distinct token types), and the context length \(n\).</p>
+    <div class="mathblock ex">
+      <div class="mb-h">Example <span class="mb-name">(the two tasks)</span></div>
+      <p>On the string <code>a b a c a b</code> with query <code>a</code>, Query Count returns <strong>3</strong>. Most Frequent Element returns <strong>3</strong> as well (the count of <code>a</code>, the mode). Both are trivial for a human or an RNN; the question is whether a fixed-size attention layer can produce them for every length and vocabulary.</p>
+    </div>
+
+    <h2>3 · The key idea: a histogram needs room</h2>
+    <p>A single attention head can build a <em>histogram</em>. If every token type has its own orthogonal embedding (one axis per type), then averaging the one-hot value vectors over the prefix and rescaling by the length gives a vector whose \(i\)-th coordinate is exactly the count of type \(i\). Query Count is then a lookup, and counting is solved. The catch is that you can only fit \(m\) mutually orthogonal vectors in \(\mathbb{R}^d\) when \(d \ge m\).</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Yehudai et al. 2024, the phase transition)</span></div>
+      <p>If \(d \ge m\), a one-layer transformer can count exactly, by realizing the histogram with orthonormal token embeddings (a query matrix of zero plus an identity value matrix turns the attention output into the histogram). If \(m > d\), the embeddings cannot be orthogonal, the unavoidable interference forces the network weights to scale <em>polynomially</em> to separate the counts, and a communication-complexity argument shows a one-layer transformer cannot solve Most Frequent Element at all. The boundary sits sharply at \(d = m\).</p>
+    </div>
+    <p>The lower bound for Most Frequent Element reuses the communication-complexity lens of <a href="d1-representational-strengths.html">D.1</a>: separating the mode requires moving more information through a single head than its width allows once \(m > d\).</p>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the experiments show)</span></div>
+      <p>Training transformers from scratch reproduces the predicted phase transition: Query Count accuracy is near perfect while \(d \ge m\) and drops sharply once the vocabulary crosses the dimension, with catastrophic out-of-distribution failure as the vocabulary or context length is scaled up. Most Frequent Element is even harder: with \(n = 50\) and \(d \in \{16, 32, 64\}\), even three-layer three-head models barely beat random guessing at vocabulary as small as \(m = 16\). Crucially, the wall also shows up in real models: Llama 3.2 3B Instruct, Gemma 2 2B IT, Qwen 2.5 3B Instruct, and Phi 3.5 Mini Instruct were tested on small vocabularies (\(m \in \{2,4,8\}\)) and short lengths (\(n\) up to 30), and their counting error grows with length. Chain-of-thought prompting on Gemma 2 2B does not remove the length-extrapolation failure.</p>
+    </div>
+
+    <h2>4 · The tokenizer can break counting first</h2>
+    <p>Zhang, Cao &amp; You (<a href="https://arxiv.org/abs/2410.19730" target="_blank" rel="noopener">arXiv:2410.19730</a>) add the part that is specific to <em>real</em> LLMs. A constant-depth transformer sits in \(\mathrm{TC}^0\) (<a href="../foundations/06-circuit-complexity.html">0.6</a>), and counting done inductively needs depth that grows with the input, so a single forward pass cannot count arbitrarily long sequences; chain-of-thought, which adds serial steps (<a href="d3-chain-of-thought.html">D.3</a>), is the escape hatch. But before any of that, the byte-pair tokenizer decides what a "token" even is.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(Zhang et al. 2024, tokenization and CoT)</span></div>
+      <p>Tokenization swings counting accuracy enormously. Naive BPE, which groups several characters into one token, hides the item boundaries the model needs to count, and at lengths beyond about 20 the BPE-tokenized inputs perform closer to random guessing than to a no-CoT baseline, with accuracy drops of up to 80%. Two fixes help: allowing chain-of-thought improves counting by about 20% on average, and giving the model an item-separated tokenization (inserting delimiters such as spaces or commas) improves accuracy by roughly 1% to 40%. The lesson is that a model's theoretical counting ability can be undone by how its input is split into tokens.</p>
+    </div>
+
+    <h3>See it: counting is a histogram, and grouping hides items</h3>
+    <p>Enter a string and a query symbol. The widget shows the exact count an orthogonal histogram would return, then shows what happens when characters are merged into multi-character "tokens" (a toy stand-in for BPE): the boundaries blur and the count becomes ambiguous.</p>
+    <div class="widget" id="f6">
+      <div class="wtitle">🔢 Query Count, and what a tokenizer does to it</div>
+      <div class="whelp">Character mode: count the query exactly. Grouped mode: characters are merged into chunks, so individual items are no longer separately visible.</div>
+      <div class="controls">
+        <button id="f6Char" class="primary">Character tokens</button>
+        <button id="f6Bpe">Grouped (BPE-like)</button>
+      </div>
+      <div style="margin-top:8px">
+        <input id="f6In" type="text" value="a b a c a b a" spellcheck="false"
+          style="font-family:var(--mono);padding:6px 8px;border-radius:7px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text);width:200px">
+        <span style="font-size:.85rem;color:var(--muted)">query:</span>
+        <input id="f6Q" type="text" value="a" maxlength="1" spellcheck="false"
+          style="font-family:var(--mono);padding:6px 8px;border-radius:7px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text);width:42px">
+      </div>
+      <div id="f6Out" style="margin-top:10px"></div>
+    </div>
+
+    <h2>5 · What about <em>modular</em> counting?</h2>
+    <p>Counting modulo a period (is the count even? is it \(0 \bmod 3\)?) is a different and harder beast, and the book already covers it from several angles. Parity, the count of 1s mod 2, is the canonical hard case: it sits outside the star-free languages, transformers fail to learn it without help (<a href="b1-recognizing-fls.html">B.1</a>), the loss landscape is biased against such high-sensitivity functions (<a href="a5-sensitive-functions.html">A.5</a>), a careful construction can still represent it (<a href="b2-overcoming-limitation.html">B.2</a>), and chain-of-thought makes it learnable by adding serial steps (<a href="d3-chain-of-thought.html">D.3</a>). Modular <em>addition</em> is the grokking workhorse, where the learned mechanism is a Fourier / circular one (<a href="f3-grokking.html">F.3</a>, <a href="h1-clock-and-pizza.html">H.1</a>). So the picture is: plain counting is limited by width (\(d\) versus \(m\)) and depth (\(\mathrm{TC}^0\)), while modular counting is limited by sensitivity and periodicity.</p>
+
+    <h2>6 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>It is not "transformers can't count".</strong> When \(d \ge m\) a single layer counts exactly; the claim is about the regime \(m > d\) and about extrapolation beyond trained lengths.</li>
+      <li><strong>Chain-of-thought is not a full fix.</strong> CoT adds serial computation and helps on average, but Yehudai et al. find it does not cure the length-extrapolation failure on Gemma 2 2B, and Zhang et al. find its benefit depends on tokenization.</li>
+      <li><strong>The bottleneck is geometry, not just optimization.</strong> The \(m > d\) failure is forced by the impossibility of packing \(m\) orthogonal vectors in \(d\) dimensions, not merely a training artifact, which is why scaling vocabulary or context triggers it predictably.</li>
+      <li><strong>Tooling sidesteps it.</strong> Both papers note that delegating to external tools or code execution avoids the architectural wall entirely, which is why "count with a script" beats "count in the forward pass".</li>
+    </ul>
+
+    <h2>7 · Connections</h2>
+    <ul>
+      <li><strong>The counter foundation.</strong> Counters versus stacks: <a href="../foundations/04-counter-and-dyck.html">0.4</a>; attention faking a counter at practical scale: <a href="b1-recognizing-fls.html">B.1</a>.</li>
+      <li><strong>The width limit.</strong> Communication-complexity lower bounds for what one head can move: <a href="d1-representational-strengths.html">D.1</a>.</li>
+      <li><strong>The depth limit and the escape.</strong> Why constant depth (\(\mathrm{TC}^0\)) caps inductive counting: <a href="../foundations/06-circuit-complexity.html">0.6</a>, <a href="a3-saturated-tc0.html">A.3</a>; chain-of-thought as added serial compute: <a href="d3-chain-of-thought.html">D.3</a>.</li>
+      <li><strong>The empirical neighbors.</strong> Out-of-distribution collapse on compositional/arithmetic tasks: <a href="f4-compositionality-limits.html">F.4</a>; length generalization in general: <a href="f2-length-generalization.html">F.2</a>. A 2025 mechanistic follow-up on how LLMs and vision-language models store counts layer by layer is <a href="https://arxiv.org/abs/2511.17699" target="_blank" rel="noopener">arXiv:2511.17699</a>.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That a transformer counts by building a histogram, which works exactly when the embedding dimension is at least the vocabulary size (\(d \ge m\)) and breaks down past that threshold, a phase transition Yehudai et al. prove and reproduce both from scratch and in pretrained Llama, Gemma, Qwen, and Phi models. For real LLMs, byte-pair tokenization can sabotage counting before the architecture matters (up to 80% drops), with chain-of-thought and item-separated tokenization as partial fixes. Modular counting (parity, modular addition) is a separate story, limited by sensitivity and periodicity rather than width, and is covered in A.5, B.1, D.3, F.3, and H.1.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var mode = "char";
+      var inp = document.getElementById("f6In"), q = document.getElementById("f6Q"), out = document.getElementById("f6Out");
+      function chip(txt, bg, fg) {
+        return "<span style='display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;margin:1px;border-radius:5px;background:" +
+          bg + ";color:" + (fg || "#fff") + ";font-family:var(--mono);font-size:.72rem;font-weight:700'>" + txt + "</span>";
+      }
+      function tokens() { return inp.value.split(/\s+/).filter(function (t) { return t.length; }); }
+      function renderChar() {
+        var toks = tokens(), query = q.value.trim(), count = 0, cells = "";
+        for (var i = 0; i < toks.length; i++) {
+          var hit = toks[i] === query;
+          if (hit) count++;
+          cells += chip(toks[i], hit ? "var(--accent)" : "var(--bg-elev)", hit ? "#fff" : "var(--text)");
+        }
+        out.innerHTML =
+          "<div style='line-height:1.9'>" + cells + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.86rem;margin-top:8px'>each item is its own token, so the histogram is exact: count of <strong>" +
+          (query || "?") + "</strong> = <strong>" + count + "</strong></div>";
+      }
+      function renderBpe() {
+        var toks = tokens(), query = q.value.trim(), merged = [], i = 0;
+        while (i < toks.length) {
+          if (i + 1 < toks.length && Math.random() < 0.6) { merged.push(toks[i] + toks[i + 1]); i += 2; }
+          else { merged.push(toks[i]); i += 1; }
+        }
+        var cells = "", ambiguous = 0, sep = 0;
+        for (var j = 0; j < merged.length; j++) {
+          var inside = merged[j].indexOf(query) >= 0 && query.length > 0;
+          if (merged[j].length > 1 && inside) ambiguous++;
+          if (merged[j] === query) sep++;
+          cells += chip(merged[j], merged[j].length > 1 ? "var(--muted)" : (merged[j] === query ? "var(--accent)" : "var(--bg-elev)"), merged[j].length > 1 ? "#fff" : "var(--text)");
+        }
+        out.innerHTML =
+          "<div style='line-height:1.9'>" + cells + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.86rem;margin-top:8px'>characters were merged into chunks. The query <strong>" + (query || "?") +
+          "</strong> is now a clean separate token only <strong>" + sep + "</strong> times, and it is hidden inside <strong>" + ambiguous +
+          "</strong> multi-character chunk(s). The exact count is no longer directly visible, which is why BPE can collapse counting accuracy.</div>";
+      }
+      function render() { mode === "char" ? renderChar() : renderBpe(); }
+      document.getElementById("f6Char").onclick = function () {
+        mode = "char"; this.classList.add("primary"); document.getElementById("f6Bpe").classList.remove("primary"); render();
+      };
+      document.getElementById("f6Bpe").onclick = function () {
+        mode = "bpe"; this.classList.add("primary"); document.getElementById("f6Char").classList.remove("primary"); render();
+      };
+      inp.oninput = render; q.oninput = render;
+      render();
+    })();
+  </script>
+</body>
+</html>

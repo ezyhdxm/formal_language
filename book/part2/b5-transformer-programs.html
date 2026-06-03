@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>B.5 Learning Transformer Programs</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/b5-transformer-programs";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread B</span>
+    <h1>B.5 Learning Transformer Programs</h1>
+    <p class="lead">RASP (<a href="b4-rasp.html">B.4</a>) lets a human <em>write</em> a program and compile it into a transformer. Friedman, Wettig &amp; Chen run the arrow the other way: constrain a transformer so that, after ordinary gradient training, its weights decompile <em>back</em> into a readable program. Interpretability stops being archaeology and becomes a guarantee.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2306.01128 · source slug <code>friedman_transformer_programs</code> · Friedman, Wettig &amp; Chen, NeurIPS 2023 (oral, Princeton)</div>
+      <p class="claim">By restricting a transformer to a disentangled residual stream and rule-based modules, and training a continuous relaxation, the learned model maps deterministically to an equivalent human-readable Python program. These "Transformer Programs" match comparable small transformers on tasks like sorting and Dyck recognition while being exactly, faithfully interpretable.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2306.01128" target="_blank" rel="noopener">arXiv 2306.01128</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="b4-rasp.html">B.4 RASP</a>
+        <a class="chip" href="../foundations/07-logic-descriptive-complexity.html">0.7 RASP &amp; C-RASP</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Most mechanistic interpretability is <em>post hoc</em>: train a black box, then reverse-engineer it by staring at attention maps and probing activations. That is laborious and, worse, sometimes misleading, two analysts can tell different stories about the same head (the cautionary tale of <a href="h1-clock-and-pizza.html">H.1</a>). This paper asks a different question: what if we build the model so that a faithful, complete description of its algorithm falls out for free? If we can do that without sacrificing much accuracy, "what is this transformer doing?" becomes a question you answer by reading code, not by experiment.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/b5-programs.png" alt="Schematic: a modified transformer is trained on data and then automatically converted into a human-readable Python program.">
+      <figcaption><span class="figsrc">Figure 1 · Friedman, Wettig &amp; Chen, NeurIPS 2023 · <a href="https://arxiv.org/abs/2306.01128" target="_blank" rel="noopener">arXiv:2306.01128</a></span> The pipeline: a constrained transformer is trained by gradient descent on data, then deterministically decompiled into an equivalent, human-readable program. The program is functionally identical to the network, not an approximation of it.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>The model is built on the RASP view of a transformer (<a href="b4-rasp.html">B.4</a>): computation is a set of per-position variables (<span class="term" data-tip="A sequence operation in RASP: a function mapping the input sequence to one value per position. The book's notation for a transformer-computable feature.">s-ops</span>) refined layer by layer by two operations, attention (<code>select</code> then <code>aggregate</code>) and elementwise maps. Friedman et al. impose two constraints that make those variables and operations <em>discrete and legible</em>.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(constraint 1: disentangled residual stream)</span></div>
+      <p>The residual stream is partitioned into a fixed set of named <em>categorical variables</em>, each holding a one-hot value (a token, a position, or an intermediate category). Modules read a small number of these variables and write one new variable, so there is never a superposition to untangle: every dimension means exactly one thing.</p>
+    </div>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(constraint 2: rule-based modules)</span></div>
+      <p>Each module computes a discrete rule. A <strong>categorical attention head</strong> picks one input variable as a query and one as a key, attends with a learned predicate, and hard-aggregates the matching value, which reads off as a <code>select</code>/<code>aggregate</code> pair. A <strong>categorical MLP</strong> is a lookup table from a few input variables to an output category. Training optimizes a continuous relaxation over these discrete choices; afterward the weights are rounded to the nearest rule.</p>
+    </div>
+    <p>Because every choice is discrete after training, the network is literally a program. The authors emit it as Python modeled on RASP:</p>
+    <pre style="font-family:var(--mono);font-size:.8rem;line-height:1.5;background:var(--bg-elev);border:1px solid var(--border);border-radius:10px;padding:12px 14px;overflow:auto"><code>def attn_head(tokens, positions):
+    # a decompiled categorical attention head (schematic)
+    def predicate(q_pos, k_tok):
+        return k_tok == "("          # attend to opening brackets
+    selected = select(positions, tokens, predicate)
+    return aggregate(selected, tokens)   # copy the matched value</code></pre>
+
+    <h2>3 · The key idea: optimize discrete programs by relaxation</h2>
+    <p>The trick that makes this trainable is a <span class="term" data-tip="A way to make a discrete choice (which variable, which predicate) differentiable by sampling from a softmax with temperature, so gradients can flow during training; the choice is hardened afterward.">Gumbel-softmax-style relaxation</span> of the discrete selections. During training, "which variable does this head read?" is a soft distribution over candidates; gradients flow; as training proceeds the choices sharpen toward one-hot, and a final discretization yields an exact rule with no loss of behavior.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Result <span class="mb-name">(Friedman et al. 2023)</span></div>
+      <p>Transformer Programs learn reasonable solutions to a range of tasks, the RASP algorithmic suite of Weiss et al. (sorting, reversing, histograms, most-frequent-token, and <strong>Dyck recognition</strong>), an in-context learning task, and NLP tasks (named-entity recognition, text classification). They perform on par with standard transformers of comparable size, and, being programs, they can be inspected with off-the-shelf code-analysis tools: one can read off the circuit a model uses, attribute an error to a specific rule, and edit it.</p>
+    </div>
+    <p>On the small-scale RASP suite (max length 8, or 16 for the Dyck tasks), the learned programs clear 99% accuracy on five of the seven tasks; the two stragglers are double histogram and most-frequent-token:</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Task</th><th>Transformer Program accuracy</th></tr></thead>
+        <tbody>
+          <tr><td>Histogram</td><td>100.0%</td></tr>
+          <tr><td>Sort</td><td>99.83%</td></tr>
+          <tr><td>Reverse</td><td>99.79%</td></tr>
+          <tr><td>Dyck-1</td><td>99.30%</td></tr>
+          <tr><td>Dyck-2</td><td>99.09%</td></tr>
+          <tr><td>Double histogram</td><td>98.40%</td></tr>
+          <tr><td>Most-frequent token</td><td>75.69%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The "on par with standard transformers" claim has concrete backing on real NLP too: on CoNLL-2003 named-entity recognition the learned program reaches \(76.1\) F1, ahead of a standard transformer of comparable size (\(70.5\)) and a unigram baseline (\(66.2\)).</p>
+    <div class="mathblock ex">
+      <div class="mb-h">Example <span class="mb-name">(what these tasks look like)</span></div>
+      <p><strong>sort:</strong> <code>3 1 2</code> &rarr; <code>1 2 3</code>. <strong>reverse:</strong> <code>a b c</code> &rarr; <code>c b a</code>. <strong>histogram:</strong> <code>a b a</code> &rarr; <code>2 1 2</code> (each token replaced by its count). <strong>most-frequent-token:</strong> <code>a b a c a</code> &rarr; <code>a</code>. <strong>Dyck recognition:</strong> <code>(())</code> accepted, <code>(()</code> rejected. The decompiled program solves these with explicit, readable <code>select</code>/<code>aggregate</code> rules.</p>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(where this sits relative to RASP and Tracr)</span></div>
+      <p>RASP (<code>weiss_thinking_like_transformers</code>) is a language humans write in. Tracr (<code>lindner_tracr</code>) <em>compiles</em> a hand-written RASP program down to concrete weights for use as an interpretability laboratory. Learning Transformer Programs closes the loop: it <em>learns</em> weights from data under constraints and <em>decompiles</em> them up to a program. Together the three give a round trip between code and weights.</p>
+    </div>
+
+    <h3>See it: a categorical attention head as a predicate</h3>
+    <p>A categorical head is just "from each position, attend to positions where a predicate holds, and copy a value." Toggle the predicate and watch which positions a head would select, this is exactly the rule the decompiler prints.</p>
+    <div class="widget" id="ca">
+      <div class="wtitle">🎯 Categorical attention: select-by-predicate, then copy</div>
+      <div class="whelp">The query position is the last token. Each rule is a legible <code>select</code> the program would contain.</div>
+      <div class="controls">
+        <input id="caIn" type="text" value="( ( ) a ( ) )" spellcheck="false"
+          style="font-family:var(--mono);padding:6px 8px;border-radius:7px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text);width:200px">
+        <label style="font-family:var(--sans);font-size:.85rem">predicate:
+          <select id="caP" style="font-family:var(--mono);padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+            <option value="open">token == "("</option>
+            <option value="close">token == ")"</option>
+            <option value="prev">position == query − 1</option>
+            <option value="same">token == query token</option>
+          </select>
+        </label>
+      </div>
+      <div id="caOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not full-scale GPT.</strong> The method targets small models and structured tasks. Discrete optimization is hard and does not yet scale to frontier LMs.</li>
+      <li><strong>Restricted module class.</strong> Forcing one-hot variables and rule-based modules limits expressivity; some solutions a free transformer would find are off-limits, so accuracy can trail on harder tasks.</li>
+      <li><strong>Interpretable-by-design ≠ optimal.</strong> The programs are "reasonable", not guaranteed to be the smallest or the best-performing solution.</li>
+      <li><strong>It does not interpret existing models.</strong> This is a way to <em>train</em> interpretable models, not a tool that explains an arbitrary pretrained transformer (contrast <a href="h2-symbolic-reasoning.html">H.2</a>, <a href="h3-arithmetic-mediation.html">H.3</a>).</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>RASP family.</strong> Direct sequel to RASP (<a href="b4-rasp.html">B.4</a>) and Tracr; the natural "learned" counterpart to the hand-compiled constructions used throughout Threads B and C.</li>
+      <li><strong>Faithfulness debate.</strong> Provides ground-truth circuits that sidestep the "is my mechanistic story real?" worry raised by <a href="h1-clock-and-pizza.html">H.1</a>.</li>
+      <li><strong>Method toolbox.</strong> A program-based analysis method catalogued in <a href="../part4/44-analysis-methods.html">4.4</a>.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Transformer Programs are transformers constrained to a disentangled residual stream of one-hot variables and rule-based modules, trained via a continuous relaxation and then decompiled into an exact, human-readable RASP-like Python program. They match small transformers on algorithmic tasks (sorting, Dyck) and NLP, giving faithful circuits by construction, at the cost of scale and some expressivity.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var inp = document.getElementById("caIn"), sel = document.getElementById("caP"), out = document.getElementById("caOut");
+      function toks() { return inp.value.trim().split(/\s+/).filter(Boolean); }
+      function chip(t, bg, ring) {
+        return "<span style='display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;margin:1px;border-radius:6px;background:" +
+          bg + ";color:#fff;font-family:var(--mono);font-size:.76rem;font-weight:700;outline:" + (ring ? "2px solid var(--accent-2);outline-offset:1px" : "none") + "'>" + t + "</span>";
+      }
+      function render() {
+        var xs = toks(), T = xs.length, p = sel.value;
+        if (!T) { out.innerHTML = "<span style='color:var(--muted)'>enter tokens</span>"; return; }
+        var q = T - 1, qtok = xs[q];
+        function sels(i) {
+          if (p === "open") return xs[i] === "(";
+          if (p === "close") return xs[i] === ")";
+          if (p === "prev") return i === q - 1;
+          if (p === "same") return xs[i] === qtok;
+          return false;
+        }
+        var row = xs.map(function (t, i) {
+          var isq = i === q;
+          return chip(t, isq ? "#0d9488" : (sels(i) ? "var(--accent)" : "#64748b"), sels(i));
+        }).join("");
+        var picked = [];
+        for (var i = 0; i < T; i++) if (sels(i)) picked.push(i);
+        var ruleText = { open: 'k_tok == "("', close: 'k_tok == ")"', prev: "k_pos == q_pos - 1", same: "k_tok == q_tok" }[p];
+        out.innerHTML =
+          "<div style='line-height:2'>" + row + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.82rem;color:var(--text-soft);margin-top:6px'>query = last position (teal). selected " + picked.length + " key position" + (picked.length === 1 ? "" : "s") + " (orange).</div>" +
+          "<pre style='font-family:var(--mono);font-size:.78rem;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-top:8px;overflow:auto'><code>select(keys, query, lambda q_pos,k_pos,q_tok,k_tok: " + ruleText + ")</code></pre>";
+      }
+      inp.oninput = render; sel.onchange = render;
+      render();
+    })();
+  </script>
+</body>
+</html>

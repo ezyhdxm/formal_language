@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>H.6 When attention is not the algorithm</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/h6-dyck-interpretability";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread H</span>
+    <h1>H.6 When attention is not the algorithm</h1>
+    <p class="lead">Two transformers can solve bracket completion equally well while their attention maps look nothing alike, one stack-like, one nearly uniform. Wen, Li, Liu &amp; Risteski prove this is unavoidable, and a 2026 follow-up shows that even when a feature is perfectly decodable, it may carry no causal weight. A warning about reading algorithms off single heads.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2312.01429 · source slug <code>wen_uninterpretable_dyck</code> · Wen, Li, Liu &amp; Risteski, NeurIPS 2023 (Tsinghua / CMU)</div>
+      <p class="claim">For learning bounded Dyck, the set of (near-)optimal two-layer transformers is characterized by a "balance condition" derived from the pumping lemma. That condition is weak enough to permit qualitatively very different solutions, including nearly randomized / uniform attention, and standard training really does reach such diverse optima. So inspecting individual heads or weight matrices can mislead.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2312.01429" target="_blank" rel="noopener">arXiv 2312.01429</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/04-counter-and-dyck.html">0.4 Counter &amp; Dyck</a>
+        <a class="chip" href="b3-bounded-hierarchical.html">B.3 Bounded hierarchical</a>
+        <a class="chip" href="../part4/44-analysis-methods.html">4.4 Analysis methods</a>
+        <a class="chip" href="h1-clock-and-pizza.html">H.1 Algorithm non-uniqueness</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Mechanistic interpretability often proceeds by inspecting one component, an attention head, a weight matrix, a probe direction, and narrating the algorithm it seems to implement. This paper asks the uncomfortable question: <em>is that narration identified by the data?</em> If many genuinely different internal solutions all fit the task perfectly, then any single observed pattern is one draw from a large set, and the story you tell about it may be an artifact of the random seed, not the task.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/h6-dyck.png" alt="Second-layer attention patterns of two-layer transformers trained on Dyck: a typical near-stack-like pattern alongside atypical, diffuse patterns that solve the task equally well.">
+      <figcaption><span class="figsrc">Figure 1 · Wen, Li, Liu &amp; Risteski, NeurIPS 2023 · <a href="https://arxiv.org/abs/2312.01429" target="_blank" rel="noopener">arXiv:2312.01429</a></span> Second-layer attention patterns of two-layer transformers on Dyck. A "typical" near-stack-like pattern sits beside very different patterns; all solve the task. The interpretable-looking head is not the only solution.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>The task is <span class="term" data-tip="Dyck-k: the language of strings of k bracket types that are correctly balanced and nested. Bounded Dyck caps the maximum nesting depth.">bounded Dyck</span>: predict the correct next bracket of a balanced, depth-bounded prefix, which forces tracking the top of the stack. For example, given the prefix <code>( [ ( )</code>, the only bracket that keeps it valid is <code>]</code> (it must close the still-open <code>[</code>, the current top of stack). The model is a two-layer transformer; to make the analysis crisp, the first layer is restricted to a <em>minimal</em> form (a mild structural assumption) so the second-layer attention is the object of study.</p>
+
+    <h2>3 · The key idea: a weak balance condition, hence rich optima</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem 1 <span class="mb-name">(balance condition; informal)</span></div>
+      <p>A two-layer transformer with minimal first layer is <strong>optimal</strong> on bounded Dyck (for strings of any length) if and only if its second-layer attention satisfies a <em>balance condition</em>: a constraint on the aggregate attention mass placed on matching versus non-matching positions. The condition is derived using <span class="term" data-tip="The pumping lemma identifies substrings that can be repeated without leaving the language; here it constrains which attention aggregates preserve correct prediction at all lengths.">pumping-lemma</span> reasoning about which strings the model must keep getting right.</p>
+    </div>
+    <div class="mathblock cor">
+      <div class="mb-h">Corollary 1 <span class="mb-name">(non-stack-like optima exist)</span></div>
+      <p>The balance condition is satisfied by a qualitatively rich set of attention patterns, including ones that are <strong>nearly uniform / randomized</strong>, not at all the clean "attend to the matching open bracket" pattern interpretability would expect. A near-uniform head can still produce the right aggregate.</p>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem 3 + experiments <span class="mb-name">(not just theory)</span></div>
+      <p>An <em>approximate</em> balance condition characterizes near-optimal models for bounded length. Empirically, when the first layer is frozen to its minimal form and the rest is trained by standard optimization, training reaches <strong>vastly different</strong> high-accuracy solutions across seeds, confirming the diverse optima are reachable, not just admissible. Relatedly, the magnitude of balance violation tracks length generalization, and a contrastive objective that reduces balance violation improves it.</p>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the experiments show)</span></div>
+      <p>The experiments use 2-layer, single-head transformers (hidden and embedding dimension 50) trained on \(\mathsf{Dyck}_{2,4}\) (two bracket types, depth at most 4) with prefixes shorter than 28. Every model generalizes in-distribution to at least \(97\%\) accuracy, including models with no positional encoding, and even fixed uniform-attention models exceed \(99\%\), so a non-stack-like head is plainly sufficient. Across random seeds, learning rates and embedding choices, the learned second-layer attention varies widely and is mostly not stack-like. Length generalization is the discriminating test: evaluated on prefixes of length 400 to 500 (about \(16\times\) the training length), accuracy correlates negatively with the model's balance violation, and a contrastive regularizer that drives balance violation down measurably improves it.</p>
+    </div>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Companion result <span class="mb-name">(Sharma, Dawes &amp; Raval 2026, decodable ≠ causal)</span></div>
+      <p>A 2026 preprint (<code>sharma_decodability_causal</code>) sharpens the warning from the other side. On Dyck-trained transformers, depth, distance <em>and</em> top-of-stack identity are all linearly <em>decodable</em> from the residual stream, yet their <em>causal</em> roles diverge: <strong>masking the true top-of-stack attention edge is catastrophic</strong> for long-distance accuracy, while ablating the probe-aligned residual subspaces barely moves predictions. Activation patching localizes the critical retrieval to a single block, and the dissociation replicates in a templated natural-language setting. Decodability does not imply use.</p>
+    </div>
+
+    <h3>See it: two patterns, one answer</h3>
+    <p>Enter a Dyck prefix. The next bracket that keeps it valid is determined by the top of the stack. Toggle between a stack-like head (attend to the matching open bracket) and a near-uniform head, both yield the same correct prediction, illustrating why the attention map alone underdetermines the algorithm.</p>
+    <div class="widget" id="dyck">
+      <div class="wtitle">⚖️ Two attention patterns, identical output</div>
+      <div class="whelp">The prediction is fixed by the stack; the attention pattern that produces it is not.</div>
+      <div class="controls">
+        <input id="dIn" value="( [ ( ) " style="font-family:var(--mono);width:min(100%,300px);padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+        <label style="font-family:var(--sans);font-size:.85rem">pattern:
+          <select id="dPat" style="font-family:var(--mono);padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+            <option value="stack">stack-like</option>
+            <option value="uniform">near-uniform</option>
+          </select>
+        </label>
+        <button id="dGo" class="primary">Show</button>
+      </div>
+      <div id="dOut" style="margin-top:12px;overflow-x:auto"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not "interpretability is useless".</strong> It says <em>myopic</em> interpretability, reading off single heads or weights, is unreliable; whole-network and causal analyses remain valid.</li>
+      <li><strong>Not "transformers cannot do Dyck".</strong> They can; the point is that the <em>solution set</em> is large, not empty.</li>
+      <li><strong>Scope is bounded Dyck, two layers.</strong> The minimal-first-layer assumption makes the theory clean; the moral generalizes, the exact theorems are for this setting.</li>
+      <li><strong>Decodability still has uses.</strong> Sharma et al. show probes can be misleading about causation, not that probing is worthless.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Algorithm non-uniqueness.</strong> Same theme as <a href="h1-clock-and-pizza.html">H.1</a> (clock vs. pizza): one task, many internal algorithms.</li>
+      <li><strong>Constructions vs. learned solutions.</strong> Contrasts the existence constructions of <a href="b3-bounded-hierarchical.html">B.3</a> with what training actually finds.</li>
+      <li><strong>Probing caveats.</strong> A core cautionary tale for <a href="../part4/44-analysis-methods.html">4.4</a>, alongside causal-mediation methods.</li>
+      <li><strong>Interpretable-by-design as a response.</strong> Motivates approaches like <a href="b5-transformer-programs.html">B.5</a> (transformer programs) that constrain models to be readable.</li>
+      <li><strong>The stack, decoded.</strong> <a href="h7-emergent-stack.html">H.7</a> finds the per-token stack depth is linearly decodable from Dyck/Shuffle transformers, the exact setting where this chapter's "decodable is not causal" warning applies.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>The (near-)optimal two-layer transformers for bounded Dyck form a rich set characterized by a weak balance condition, so attention can be near-uniform yet correct, and standard training reaches these diverse solutions. A 2026 companion adds that decodable features (depth, distance, top-of-stack) need not be causal: only the top-of-stack attention edge is. Inspecting one head or one probe direction can mislead; argue with the whole network and with interventions.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var IN = document.getElementById("dIn"), PAT = document.getElementById("dPat"), out = document.getElementById("dOut");
+      var open = { "(": ")", "[": "]", "{": "}" }, close = { ")": "(", "]": "[", "}": "{" };
+      function render() {
+        var toks = IN.value.trim().split(/\s+/).filter(Boolean);
+        var stack = [], ok = true;
+        for (var i = 0; i < toks.length; i++) {
+          var t = toks[i];
+          if (open[t]) stack.push(i);
+          else if (close[t]) { if (!stack.length || toks[stack[stack.length - 1]] !== close[t]) { ok = false; break; } stack.pop(); }
+          else { ok = false; break; }
+        }
+        if (!ok) { out.innerHTML = "<span style='color:#dc2626;font-family:var(--sans)'>Not a valid bounded-Dyck prefix. Use ( ) [ ] { } only.</span>"; return; }
+        var top = stack.length ? stack[stack.length - 1] : -1;
+        var pred = top >= 0 ? open[toks[top]] : "(any open, or end)";
+        var n = toks.length, W = Math.max(320, n * 40), H = 120, pad = 22;
+        function cx(i) { return pad + (n <= 1 ? 0 : i / (n - 1) * (W - 2 * pad)); }
+        var svg = "<svg width='" + W + "' height='" + H + "' viewBox='0 0 " + W + " " + H + "'>";
+        var qx = W - pad;
+        for (var i = 0; i < n; i++) {
+          var w;
+          if (PAT.value === "stack") w = (i === top) ? 1 : 0.04;
+          else w = 1 / n;
+          var op = Math.max(0.06, Math.min(1, w));
+          svg += "<line x1='" + qx + "' y1='58' x2='" + cx(i) + "' y2='58' stroke='var(--accent)' stroke-width='" + (1 + 3 * w) + "' opacity='" + op + "'/>";
+          var isTop = (i === top);
+          svg += "<circle cx='" + cx(i) + "' cy='58' r='6' fill='" + (isTop ? "var(--accent-2)" : "var(--bg-elev)") + "' stroke='var(--border)'/>";
+          svg += "<text x='" + cx(i) + "' y='82' font-size='13' text-anchor='middle' font-family='monospace' fill='var(--text)'>" + toks[i] + "</text>";
+        }
+        svg += "<circle cx='" + qx + "' cy='58' r='7' fill='var(--accent)'/>";
+        svg += "<text x='" + qx + "' y='40' font-size='10' text-anchor='middle' font-family='sans-serif' fill='var(--muted)'>query</text>";
+        svg += "</svg>";
+        out.innerHTML = svg +
+          "<div style='font-family:var(--sans);font-size:.85rem;margin-top:6px'>Predicted next bracket: <b style='font-family:var(--mono);color:var(--accent-2)'>" + pred + "</b>" +
+          (top >= 0 ? " (closes the open bracket at position " + (top + 1) + ", the top of stack)" : "") + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.8rem;color:var(--text-soft);margin-top:3px'>" +
+          (PAT.value === "stack"
+            ? "Stack-like: attention concentrates on the matching open bracket."
+            : "Near-uniform: attention is spread out, yet the aggregate still satisfies the balance condition and the prediction is unchanged.") + "</div>";
+      }
+      document.getElementById("dGo").onclick = render;
+      PAT.onchange = render;
+      render();
+    })();
+  </script>
+</body>
+</html>

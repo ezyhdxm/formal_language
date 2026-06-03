@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>D.2 Parallelism &amp; logarithmic depth</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/d2-parallel-log-depth";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread D</span>
+    <h1>D.2 Parallelism &amp; logarithmic depth</h1>
+    <p class="lead">A transformer is a parallel computer, and a precise one: a constant number of attention layers simulates one round of massively parallel computation. That single identification explains why depth matters, why \(\log n\) layers is a magic number, and why some tasks are simply out of reach for any shallow transformer.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2402.09268 · source slug <code>sanford_parallel_log_depth</code> · Sanford, Hsu &amp; Telgarsky, ICML 2024 (Columbia / NYU)</div>
+      <p class="claim">Self-attention layers correspond to rounds of the Massively Parallel Computation (MPC) model: a constant number of layers simulates one MPC round. Hence tasks needing \(R\) rounds need depth \(\propto R\). In particular, \(\Theta(\log n)\)-depth transformers solve problems (\(k\)-hop reasoning, pointer chasing, certain graph tasks) that no transformer of sub-logarithmic depth can, an unconditional depth hierarchy.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2402.09268" target="_blank" rel="noopener">arXiv 2402.09268</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="d1-representational-strengths.html">D.1 Width limits</a>
+        <a class="chip" href="../foundations/03-chomsky-hierarchy.html">0.3 Parallel-depth ruler</a>
+        <a class="chip" href="a3-saturated-tc0.html">A.3 TC0</a>
+        <a class="chip" href="d3-chain-of-thought.html">D.3 Chain of thought</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Depth is the book's <em>second ruler</em> (<a href="../foundations/03-chomsky-hierarchy.html">§0.3</a>): how many sequential rounds of parallel work a model performs. This paper makes the ruler exact by tying transformer depth to <span class="term" data-tip="Massively Parallel Computation: a theoretical model (abstracting MapReduce/Spark) where machines with limited local memory exchange messages in synchronous rounds.">MPC rounds</span>. The consequence is the cleanest possible statement of why you sometimes need a deeper model and not just a wider one: some problems have an irreducible number of dependent rounds, and each round costs layers.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/d2-depth.png" alt="Empirical accuracy of transformers of depths 2 through 6 on a multi-hop task, showing deeper models succeed where shallow ones fail.">
+      <figcaption><span class="figsrc">Figure 2 · Sanford, Hsu &amp; Telgarsky, ICML 2024 · <a href="https://arxiv.org/abs/2402.09268" target="_blank" rel="noopener">arXiv:2402.09268</a></span> Transformers of depth \(L\in\{2,\dots,6\}\) on a multi-hop task: success appears only once depth crosses the threshold the theory predicts.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(\(k\)-hop, the running example)</span></div>
+      <p>Each position holds a pointer to another position. \(k\)-hop asks where you land after following the pointer \(k\) times. Following one pointer is one round of "everyone reads the position they point to", so the dependency depth is \(k\), but with pointer doubling (read your target's target) it collapses to \(\lceil\log_2 k\rceil\) parallel rounds. Concretely, with pointers <code>[2, 3, 1, 0]</code> (position 0&rarr;2, 1&rarr;3, 2&rarr;1, 3&rarr;0), the 3-hop answer from position 0 is <code>0&rarr;2&rarr;1&rarr;3</code>, i.e. position 3.</p>
+    </div>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(the MPC correspondence)</span></div>
+      <p>In MPC, machines with bounded local memory exchange messages in synchronous rounds. The theorem: a constant number of self-attention layers simulates one MPC round (each position is a machine, attention is the all-to-all message exchange). So transformer depth and MPC round count are the same resource up to constants.</p>
+    </div>
+
+    <h2>3 · The key idea: depth = parallel rounds, and \(\log n\) is special</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(Sanford, Hsu &amp; Telgarsky 2024)</span></div>
+      <ul>
+        <li><strong>Upper bound.</strong> A transformer of depth \(O(\log n)\) (and modest width) solves \(k\)-hop and related pointer/graph tasks for \(k\) up to \(\mathrm{poly}(n)\), by simulating the parallel pointer-doubling algorithm.</li>
+        <li><strong>Lower bound.</strong> No transformer of sub-logarithmic depth solves these tasks at scale: the MPC-round lower bound transfers to a layer lower bound. Depth is necessary, not a convenience.</li>
+      </ul>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the experiments show)</span></div>
+      <p>The authors trained autoregressive transformers (500K to 5M parameters, depths \(L\in\{2,3,4,5,6\}\), Adam) on a mixture of \(\mathrm{hop}_k\) for \(k\in\{0,\dots,16\}\) with context length \(N=100\) and alphabet size 4. The largest learnable \(k\) roughly doubles with each added layer: a six-layer model performs well on all \(k\le 16\), a five-layer on \(k\le 8\), a four-layer on \(k\le 4\), and so on. The empirical success threshold sits at about \(\lfloor\log_2 k\rfloor + 2\), matching the \(\Theta(\log k)\) depth the theory predicts, and trained models recover a solution resembling the pointer-doubling construction. Deeper models also generalize better in the finite-sample regime.</p>
+    </div>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the second ruler, made literal)</span></div>
+      <p>This is §0.3's parallel-depth axis as a theorem. A task's irreducible number of <em>dependent</em> parallel rounds is its critical-path depth; a transformer needs proportional layers. When you cannot afford the layers, chain-of-thought (<a href="d3-chain-of-thought.html">D.3</a>) supplies the missing rounds one decoded token at a time, trading depth for serial time. Width (<a href="d1-representational-strengths.html">D.1</a>) is the orthogonal budget.</p>
+    </div>
+
+    <h3>See it: pointer doubling needs only ⌈log₂ k⌉ rounds</h3>
+    <p>Following a pointer \(k\) times looks like \(k\) sequential steps, but doubling (read your target's target) halves the remaining hops each round. The required transformer depth is the round count, logarithmic in \(k\).</p>
+    <div class="widget" id="hop">
+      <div class="wtitle">⛓️ k-hop: depth = parallel rounds</div>
+      <div class="whelp">Serial reading needs k steps; pointer doubling needs ⌈log₂ k⌉ layers.</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">hops k:
+          <input id="hopK" type="range" min="1" max="256" value="16" style="vertical-align:middle;width:240px">
+          <span id="hopKv" style="font-family:var(--mono)"></span>
+        </label>
+      </div>
+      <div id="hopOut" style="margin-top:12px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not unconditional separation from \(\mathsf{NC}^1\).</strong> It is a depth hierarchy <em>within</em> what transformers can do, not a resolution of \(\mathsf{TC}^0\) vs \(\mathsf{NC}^1\).</li>
+      <li><strong>Idealized model.</strong> The MPC correspondence abstracts away softmax approximation and finite precision.</li>
+      <li><strong>Depth, not learnability.</strong> Sufficient depth makes a solution representable; training must still find it (the empirical figure shows it often does, past threshold).</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The ruler.</strong> Parallel depth as the second axis (<a href="../foundations/03-chomsky-hierarchy.html">§0.3</a>).</li>
+      <li><strong>Width companion.</strong> The communication-complexity limits (<a href="d1-representational-strengths.html">D.1</a>).</li>
+      <li><strong>The serial alternative.</strong> Chain-of-thought buys depth as time (<a href="d3-chain-of-thought.html">D.3</a>); SSMs share the shallow ceiling (<a href="c3-illusion-of-state.html">C.3</a>).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That a constant number of attention layers equals one round of massively parallel computation, so a transformer's depth is exactly its budget of dependent parallel rounds. \(\Theta(\log n)\) layers solve \(k\)-hop and friends via pointer doubling, and no shallower transformer can, the second ruler of §0.3 as a hard theorem, with chain-of-thought as the way to spend serial time instead of layers.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var K = document.getElementById("hopK"), Kv = document.getElementById("hopKv"), out = document.getElementById("hopOut");
+      function render() {
+        var k = +K.value; Kv.textContent = k;
+        var rounds = Math.max(1, Math.ceil(Math.log2(k)));
+        var W = 460, H = 70, pad = 20, R = rounds;
+        function x(r) { return pad + (R <= 1 ? 0 : r / R * (W - 2 * pad)); }
+        var svg = "<svg width='100%' viewBox='0 0 " + W + " " + H + "' style='max-width:520px'>";
+        svg += "<defs><marker id='hpa' markerWidth='7' markerHeight='7' refX='5' refY='3' orient='auto'><path d='M0,0 L6,3 L0,6 z' fill='var(--accent-2)'/></marker></defs>";
+        var remaining = k;
+        for (var r = 0; r <= R; r++) {
+          svg += "<circle cx='" + x(r) + "' cy='30' r='9' fill='var(--accent-2)' stroke='var(--border)'/>";
+          svg += "<text x='" + x(r) + "' y='52' font-size='9' text-anchor='middle' fill='var(--muted)' font-family='sans-serif'>L" + r + "</text>";
+          if (r < R) svg += "<line x1='" + (x(r) + 10) + "' y1='30' x2='" + (x(r + 1) - 11) + "' y2='30' stroke='var(--accent)' stroke-width='2' marker-end='url(#hpa)'/>";
+        }
+        svg += "</svg>";
+        out.innerHTML = svg +
+          "<div style='font-family:var(--sans);font-size:.88rem;margin-top:4px'>k = <b>" + k + "</b> hops &nbsp;·&nbsp; serial steps: <b>" + k + "</b> &nbsp;·&nbsp; parallel rounds (layers) needed: <b style='color:var(--accent-2)'>" + rounds + "</b> = ⌈log₂ k⌉</div>" +
+          "<div style='font-family:var(--sans);font-size:.8rem;color:var(--text-soft);margin-top:3px'>Each layer doubles the reach. A sub-logarithmic-depth transformer cannot finish the chain, depth is necessary.</div>";
+      }
+      K.oninput = render; render();
+    })();
+  </script>
+</body>
+</html>

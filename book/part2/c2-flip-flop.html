@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>C.2 Attention glitches &amp; flip-flop monitoring</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/c2-flip-flop";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread C</span>
+    <h1>C.2 Attention glitches &amp; flip-flop monitoring</h1>
+    <p class="lead">C.1 said transformers <em>can</em> simulate any finite automaton. This chapter is the cautionary sequel: even the most trivial automaton, one bit of memory, is not tracked perfectly. Liu et al. distill state-tracking down to a flip-flop and expose a long tail of sporadic "attention glitches" that they argue are a synthetic model of LLM hallucination.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2306.00946 · source slug <code>liu_flipflop_attention_glitches</code> · Liu, Ash, Goel, Krishnamurthy &amp; Zhang, NeurIPS 2023</div>
+      <p class="claim">On flip-flop language modeling (a one-bit read/write/ignore task), Transformers suffer rare, sporadic long-range errors ("attention glitches"); regularization reduces but does not eliminate them, and the residual errors are hard to diagnose, plausibly a mechanism behind closed-domain hallucination.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2306.00946" target="_blank" rel="noopener">arXiv 2306.00946</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/02-regular-languages-and-automata.html">0.2 Automata</a>
+        <a class="chip" href="c1-shortcuts-to-automata.html">C.1 Shortcuts to automata</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+        <a class="chip" href="../part4/44-analysis-methods.html">4.4 Analysis methods</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Real LLMs hallucinate even on tasks where the answer is fully determined by the context, such as long arithmetic where one digit silently comes out wrong. These <em>closed-domain</em> hallucinations are hard to study at scale because the failures are rare and the models are enormous. Liu et al.'s move is to build the smallest possible task that still reproduces the phenomenon, so the errors can be measured, ablated, and (partly) fixed in a controlled setting.</p>
+
+    <figure class="paper-figure">
+      <img src="../assets/figures/c2-fig1.png" alt="Cherry-picked addition prompts where GPT-3.5/4 make sporadic digit errors, with a diagram of long-range carry dependencies.">
+      <figcaption><span class="figsrc">Figure 1 · Liu, Ash, Goel, Krishnamurthy &amp; Zhang, NeurIPS 2023 · <a href="https://arxiv.org/abs/2306.00946" target="_blank" rel="noopener">arXiv:2306.00946</a></span> The motivating phenomenon: LLMs add long numbers almost correctly, but with sporadic wrong digits. The first output digit depends on every input via a long carry chain (right), the kind of long-range single-pass retrieval that flip-flop modeling isolates.</figcaption>
+    </figure>
+
+    <h2>2 · The setup: flip-flop language modeling</h2>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(flip-flop language, FFLM)</span></div>
+      <p>A single bit of memory and three instructions: <code>write b</code> sets the bit to \(b\in\{0,1\}\), <code>read</code> must output the most recently written bit, and <code>ignore b</code> is a no-op that leaves the bit unchanged. A string interleaves these, often with long runs of <code>ignore</code> between a <code>write</code> and its matching <code>read</code>. The task is to predict each <code>read</code>'s answer: copy the last written bit across an arbitrarily long span, disregarding everything in between. For example, on <code>w 1 · i 0 · i 1 · i 0 · r</code> the correct output is <code>1</code> (the last <em>write</em> was 1, the intervening <em>ignore</em>s do not matter); on <code>w 1 · w 0 · i 1 · r</code> it is <code>0</code>.</p>
+    </div>
+    <p>This is the absolute minimum of sequential computation: a two-state automaton (the bit) plus a long-range copy. It is in C.1's "easy" regime (solvable, \(O(1)\)-depth shortcut exists). If transformers were robust state-trackers, FFLM would be solved perfectly.</p>
+
+    <h2>3 · The key idea: a long tail of attention glitches</h2>
+    <p>They are not. Liu et al. find that Transformer FFLMs reach very high but not perfect accuracy, with errors concentrated on hard instances: long <code>ignore</code> gaps between the relevant <code>write</code> and the <code>read</code>. The errors are <em>sporadic</em>, a heavy tail rather than a systematic bias, which is exactly what makes them treacherous.</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(what an attention glitch is)</span></div>
+      <p>To answer a <code>read</code>, a head must attend back to the most recent <code>write</code> and ignore the noise in between. A glitch is an intermittent failure of that retrieval: the head's focus smears or lands on the wrong token, so the wrong bit is copied. Because softmax never assigns exactly zero weight to the distractors (the same \(O(1/n)\) dilution as in <a href="a1-hahn-limitations.html">A.1</a>), a sufficiently long or adversarial gap can tip the result.</p>
+    </div>
+    <h3>If an induction head solves it, why do transformers fail?</h3>
+    <p>Your intuition is exactly the paper's starting point, and it is right: a single head that attends to the most recent <code>write</code> and copies its bit solves flip-flop outright. Liu et al. exhibit precisely this "ideal" one-layer, one-head pattern (their Figure 5c), and an attention-sharpened single head does learn it, placing essentially all its weight on the last write. So the difficulty is <em>not</em> expressivity: the shortcut exists (the <a href="c1-shortcuts-to-automata.html">C.1</a> story). The puzzle is that gradient descent on soft attention rarely lands exactly on that robust solution. Their (explicitly <em>preliminary</em>) mechanistic analysis points to three culprits:</p>
+    <ul>
+      <li><strong>Soft attention cannot truly hard-select (dilution, Prop. 3).</strong> For weight matrices of fixed norm, the softmax spreads weight across positions as the length \(T\) grows (the same dilution as <a href="a1-hahn-limitations.html">A.1</a>), so the head always leaks a little onto the intervening <code>ignore</code> tokens. A long enough gap, or an adversarial run of distractors, lets that leakage outweigh the one correct <code>write</code> and flip the answer.</li>
+      <li><strong>Sharpening to hard attention is itself brittle (non-commutative tiebreaking, Prop. 4).</strong> In a stylized one-layer model with linear position encodings, the head can <em>confidently</em> attend to the wrong index unless its weight matrices satisfy an exact orthogonality condition, implying spurious local optima. Empirically this surfaces as <em>drift</em>: attention finds the most recent write correctly early in a long sequence, then slides onto later, uninformative tokens (even the recent <code>read</code>) as it nears the end, a position-encoding-driven length-generalization failure (their Figure 14).</li>
+      <li><strong>Overparameterized models learn redundant, messy attention.</strong> A real 6-layer, 8-head FFLM does not learn the single clean head; it smears the computation across many heads, and the residual errors are "partially induced by the complexity and redundancy of attention patterns." Attention-sharpening regularizers tidy this up and cut errors by roughly \(10\times\), but never to zero, and they introduce new failure modes (for example over-attending to an <em>initial</em> write, because causal masking overemphasizes early positions).</li>
+    </ul>
+    <p>So the honest summary: the induction-head solution is representable and sometimes even learned, yet the soft-attention inductive bias plus overparameterized optimization usually settle on an <em>approximate</em> version of it with a heavy tail of rare mistakes. The authors stress the account is preliminary, not complete, and that the residual glitches are so hard to localize is itself part of their point about hallucination.</p>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(Liu et al. 2023, empirical)</span></div>
+      <p>The main experiments train on \(\mathsf{FFL}(0.8)\): length-\(512\) strings with instruction mix \((p_{\text{w}},p_{\text{r}},p_{\text{i}})=(0.1,0.1,0.8)\). The canonical baseline is a 6-layer, 19M-parameter Transformer.</p>
+      <ul>
+        <li>Transformers look perfect on held-out in-distribution data but make a long tail of sporadic errors when evaluated on out-of-distribution sparse \(\mathsf{FFL}(0.98)\) and dense \(\mathsf{FFL}(0.1)\) sequences (over \(3\times 10^5\) predictions each), and the error rate swings wildly between random seeds.</li>
+        <li>A one-layer recurrent model (LSTM) hits \(100\%\) accuracy on \(100\) out of \(100\) runs, using about \(20\times\) fewer training samples.</li>
+        <li>Attention-sharpening regularizers cut the error rate by roughly an order of magnitude, but across the \(10{,}625\) Transformers trained, nothing drove errors to exactly zero except training directly on the rare sequences (a mixture of \(p_{\text{i}}\in\{0.9,0.98,0.1\}\), which gave zero detected errors in 6 of 25 runs).</li>
+      </ul>
+    </div>
+    <p>The proposed reading: attention glitches are an intrinsic failure mode of the soft-attention inductive bias on long-range, sparse retrieval, and they offer a tractable proxy for the closed-domain hallucinations seen in production LLMs.</p>
+
+    <h3>See it: flip-flop and the long-gap reads</h3>
+    <p>Generate an FFLM string. Each <code>read</code> shows its correct answer and the distance back to the governing <code>write</code>. Long gaps (highlighted) are where attention glitches cluster: the more <code>ignore</code> tokens a head must see past, the more likely a real model slips.</p>
+    <div class="widget" id="ff">
+      <div class="wtitle">🔁 Flip-flop trace &amp; retrieval distance</div>
+      <div class="whelp">w b = write bit, r ? = read (must equal last written bit), i b = ignore. Orange = long-range read (gap ≥ 4).</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">length <span id="ffLval">14</span>
+          <input id="ffL" type="range" min="6" max="28" value="14" style="vertical-align:middle"></label>
+        <button id="ffGen" class="primary">Generate</button>
+      </div>
+      <div id="ffOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not an impossibility result.</strong> FFLM is expressible and largely learnable; the point is the residual unreliability, not a hard barrier.</li>
+      <li><strong>Not "regularization solves it".</strong> Tricks help a lot but leave a tail, and the paper is careful that the remaining errors are the worrying part.</li>
+      <li><strong>The hallucination link is a hypothesis.</strong> FFLM is a deliberately minimal analogue; the claim that glitches <em>account for</em> real hallucinations is a motivated conjecture, not a proof.</li>
+      <li><strong>Architecture-relative.</strong> Recurrent models track a single bit trivially; the brittleness is specific to attention-based long-range retrieval.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The optimistic prequel.</strong> <a href="c1-shortcuts-to-automata.html">C.1</a> (same authors) shows the shortcut exists; C.2 shows it is learned imperfectly.</li>
+      <li><strong>The smoothness root.</strong> The \(O(1/n)\) attention dilution of <a href="a1-hahn-limitations.html">A.1</a> is why long gaps are dangerous.</li>
+      <li><strong>How to study it.</strong> Per-length accuracy, error taxonomies, and ablation are the tools of <a href="../part4/44-analysis-methods.html">4.4</a>; FFLM is a standard stress test in <a href="../part4/42-tasks-and-data.html">4.2</a>.</li>
+      <li><strong>Induction heads.</strong> The retrieval a <code>read</code> needs is the copy mechanism analyzed mechanistically by Olsson et al. (induction heads), referenced in <a href="../part4/44-analysis-methods.html">4.4</a>.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That the flip-flop language (one bit: write / read / ignore) is the minimal state-tracking task, and that Transformers solve it almost-but-not-perfectly: a heavy tail of sporadic "attention glitches" on long <code>ignore</code> gaps, reduced but not removed by regularization and hard to localize. This is a controlled stand-in for closed-domain hallucination, and a concrete reminder that "a shortcut exists" (C.1) does not mean "the learned solution is reliable".</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var out = document.getElementById("ffOut"), Ls = document.getElementById("ffL"), Lv = document.getElementById("ffLval");
+      function gen(L) {
+        var ops = [], bit = null, last = -1;
+        for (var i = 0; i < L; i++) {
+          var r = Math.random();
+          if (bit === null || r < 0.3) { var b = Math.round(Math.random()); ops.push({ k: "w", b: b }); bit = b; last = i; }
+          else if (r < 0.55) { ops.push({ k: "r", b: bit, gap: i - last }); }
+          else { ops.push({ k: "i", b: Math.round(Math.random()) }); }
+        }
+        if (!ops.some(function (o) { return o.k === "r"; }) && bit !== null) ops.push({ k: "r", b: bit, gap: L - last });
+        return ops;
+      }
+      function render(L) {
+        Lv.textContent = L;
+        var ops = gen(L);
+        var cells = ops.map(function (o) {
+          if (o.k === "w") return "<span style='display:inline-block;padding:4px 8px;margin:2px;border-radius:6px;background:var(--accent);color:#fff;font-family:var(--mono);font-size:.74rem;font-weight:700'>w " + o.b + "</span>";
+          if (o.k === "i") return "<span style='display:inline-block;padding:4px 8px;margin:2px;border-radius:6px;background:var(--bg-elev);border:1px solid var(--border);color:var(--muted);font-family:var(--mono);font-size:.74rem'>i " + o.b + "</span>";
+          var longr = o.gap >= 4;
+          return "<span title='gap = " + o.gap + "' style='display:inline-block;padding:4px 8px;margin:2px;border-radius:6px;background:" +
+            (longr ? "#f59e0b" : "var(--accent-2)") + ";color:#fff;font-family:var(--mono);font-size:.74rem;font-weight:700'>r→" + o.b + (longr ? " (gap " + o.gap + ")" : "") + "</span>";
+        }).join("");
+        var reads = ops.filter(function (o) { return o.k === "r"; });
+        var longCount = reads.filter(function (o) { return o.gap >= 4; }).length;
+        out.innerHTML =
+          "<div style='line-height:2.1'>" + cells + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.8rem;color:var(--muted);margin-top:8px'>" +
+            reads.length + " reads · " + longCount + " long-range (gap ≥ 4, orange). Each read must copy the last written bit past all <code>ignore</code> tokens; the orange ones are where attention glitches concentrate.</div>";
+      }
+      Ls.oninput = function () { render(+Ls.value); };
+      document.getElementById("ffGen").onclick = function () { render(+Ls.value); };
+      render(14);
+    })();
+  </script>
+</body>
+</html>

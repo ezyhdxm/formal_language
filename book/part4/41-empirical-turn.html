@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4.1 The empirical turn: train, probe, evaluate</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part4/41-empirical-turn";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part IV · The empirical playbook</span>
+    <h1>4.1 The empirical turn: train, probe, evaluate</h1>
+    <p class="lead">Parts I to III mostly asked what an architecture <em>can</em> or <em>cannot</em> compute, and answered with proofs. This part is about the other half of the field: researchers who <strong>train real models on synthetic tasks</strong> and then measure, dissect, and reverse-engineer what the trained network actually did. Different question, different toolkit, and the toolkit is what we collect here.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites &amp; where this sits</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/04-counter-and-dyck.html">0.4 Counter &amp; Dyck</a>
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuit complexity</a>
+        <a class="chip" href="../foundations/07-logic-descriptive-complexity.html">0.7 RASP / C-RASP</a>
+      </div>
+      <p style="margin:.6em 0 0">You only need the task vocabulary (PARITY, \(a^nb^n\), Dyck) and a general deep-learning background. The next three chapters unpack <a href="42-tasks-and-data.html">data design</a>, <a href="43-training-techniques.html">training techniques</a>, and <a href="44-analysis-methods.html">analysis methods</a>.</p>
+    </div>
+
+    <h2>Two kinds of result, and why both exist</h2>
+    <p>A reader new to this literature is often confused that two papers seem to "disagree" about whether transformers can do PARITY. They do not disagree: they are answering different questions.</p>
+
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(expressivity result vs. empirical result)</span></div>
+      <p>An <strong>expressivity</strong> result is a theorem: it exhibits a weight setting that solves a task (a lower bound), or proves no weight setting can (an upper bound). An <strong>empirical</strong> result is a measurement: it fixes a training recipe (data, optimizer, positional encoding, ...), runs it, and reports what the trained model does on held-out inputs, often probing <em>how</em> it does it.</p>
+    </div>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the gap is the whole story)</span></div>
+      <p>Expressivity is necessary but not sufficient. A task can be representable yet unlearnable by gradient descent (think of PARITY's sharp loss landscape, <a href="../foundations/06-circuit-complexity.html">0.6</a>), or learnable in-distribution yet fail to <span class="term" data-tip="Generalizing from short training sequences to longer test sequences.">length-generalize</span>. The three quantities to keep separate are <strong>expressivity</strong> (can it be represented?), <strong>trainability</strong> (does SGD find it?), and <strong>generalization</strong> (does the found solution extrapolate?).</p>
+    </div>
+
+    <h2>Why synthetic tasks?</h2>
+    <p>Natural language is a terrible microscope: too many confounds. A synthetic formal-language task gives four things you cannot get from a web corpus:</p>
+    <ul>
+      <li><strong>Ground truth.</strong> Membership in \(\{a^nb^n\}\) is decidable, so every prediction is unambiguously right or wrong.</li>
+      <li><strong>A complexity dial.</strong> The Chomsky / circuit rulers of Part 0 give a principled axis ("regular vs. counter vs. context-free") to vary difficulty.</li>
+      <li><strong>A length dial.</strong> You can train on short strings and test on arbitrarily long ones, turning "generalization" into a measurable curve.</li>
+      <li><strong>Isolation.</strong> One task probes one ability (counting, copying, state tracking), so a failure points at a specific mechanism.</li>
+    </ul>
+
+    <h2>The empirical loop</h2>
+    <p>Almost every paper in this part follows the same five-step loop. The rest of Part IV is organized around its stages.</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Stage</th><th>Decision</th><th>Covered in</th></tr></thead>
+        <tbody>
+          <tr><td>1. Pick a task</td><td>which ability, at which Chomsky/circuit level</td><td><a href="42-tasks-and-data.html">4.2</a></td></tr>
+          <tr><td>2. Build the data</td><td>sampling, positive/negative balance, the train-short/test-long split</td><td><a href="42-tasks-and-data.html">4.2</a></td></tr>
+          <tr><td>3. Train</td><td>architecture, positional encoding, curriculum, scratchpad, regularization</td><td><a href="43-training-techniques.html">4.3</a></td></tr>
+          <tr><td>4. Evaluate</td><td>in- vs out-of-distribution accuracy, per-length curves, error taxonomy</td><td><a href="44-analysis-methods.html">4.4</a></td></tr>
+          <tr><td>5. Explain</td><td>probing, ablation, patching, RASP/Tracr, progress measures</td><td><a href="44-analysis-methods.html">4.4</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>The empirical papers identified in this book</h2>
+    <p>These are the works whose primary contribution is "train on a synthetic task and measure or mechanistically explain the result", as opposed to a pure possibility/impossibility proof. They span transformers, RNNs/LSTMs, and SSMs.</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Paper</th><th>Models</th><th>Synthetic tasks</th><th>Method highlight</th></tr></thead>
+        <tbody>
+          <tr><td>Weiss, Goldberg &amp; Yahav 2018</td><td>LSTM, GRU, RNN</td><td>\(a^nb^n\), \(a^nb^nc^n\)</td><td>counter read-out; controlled architecture ablation</td></tr>
+          <tr><td>Bhattamishra et al. 2020</td><td>Transformer</td><td>counter / Shuffle-Dyck / Dyck</td><td>train-and-test recognition map + constructions</td></tr>
+          <tr><td>Csordás et al. 2021</td><td>Transformer</td><td>SCAN, PCFG, CFQ, COGS</td><td>training-trick ablations; correct validation split</td></tr>
+          <tr><td>Power et al. 2022 (grokking)</td><td>Transformer</td><td>modular arithmetic</td><td>train/val curves over very long horizons; weight decay sweep</td></tr>
+          <tr><td>Olsson et al. 2022 (induction heads)</td><td>Transformer</td><td>copying / in-context recall</td><td>per-token loss, phase-change detector, head ablation</td></tr>
+          <tr><td>Delétang et al. 2023</td><td>RNN, LSTM, Transformer, memory-augmented</td><td>15 tasks across the Chomsky hierarchy</td><td>20k models; length generalization by Chomsky level</td></tr>
+          <tr><td>Liu et al. 2023 (shortcuts)</td><td>Transformer</td><td>finite automata / semigroups</td><td>depth vs. accuracy; probing the learned shortcut</td></tr>
+          <tr><td>Liu et al. 2023 (flip-flop)</td><td>Transformer</td><td>FLIP-FLOP language</td><td>rare-error "attention glitch" red-teaming</td></tr>
+          <tr><td>Nanda et al. 2023 (grokking mechanism)</td><td>Transformer</td><td>modular addition</td><td>Fourier feature analysis; progress measures</td></tr>
+          <tr><td>Murty et al. 2023 (structural grokking)</td><td>Transformer</td><td>hierarchical / agreement</td><td>tree-structuredness probe; depth generalization</td></tr>
+          <tr><td>Zhou et al. 2024 (RASP-L)</td><td>Transformer</td><td>copy, sort, addition, parity, ...</td><td>program-length predictor of length generalization</td></tr>
+          <tr><td>Ruoss et al. 2023</td><td>Transformer</td><td>15 algorithmic tasks</td><td>positional-encoding intervention (randomized PE)</td></tr>
+          <tr><td>Kazemnejad et al. 2023</td><td>Transformer (decoder)</td><td>reasoning / arithmetic</td><td>positional-encoding bake-off incl. NoPE; scratchpad format</td></tr>
+          <tr><td>Hu et al. 2025</td><td>Transformer</td><td>\(k\)-Shuffle-Dyck pre-pretraining</td><td>transfer measured by token budget &amp; head reuse</td></tr>
+          <tr><td>Petty et al. 2025 (RELIC)</td><td>frontier LLMs</td><td>in-context CFG recognition</td><td>accuracy vs. grammar/string complexity; heuristic detection</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Tools also belong here even when no training happens: Weiss et al.'s <strong>RASP</strong> (<a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>) is the analysis language, and Lindner et al.'s <strong>Tracr</strong> (2023) compiles it to ground-truth weights for validating interpretability methods.</p>
+
+    <div class="callout warn">
+      <div class="ct">⚠ How to read an empirical claim</div>
+      <p>A negative empirical result ("transformers fail at X") is always relative to a recipe; a better positional encoding or data format can overturn it (that is exactly what <a href="43-training-techniques.html">4.3</a> is about). A positive result can hide a brittle <em>shortcut</em> (Liu et al.): high accuracy is not understanding. Always ask "trained how?" and "does it survive longer inputs and ablations?"</p>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>The difference between an expressivity theorem and an empirical measurement; the expressivity / trainability / generalization split; why synthetic formal-language tasks are the right microscope; the five-stage empirical loop; and the roster of empirical and mechanistic papers this part draws on. Next: <a href="42-tasks-and-data.html">4.2</a> on turning a language into a dataset.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+</body>
+</html>

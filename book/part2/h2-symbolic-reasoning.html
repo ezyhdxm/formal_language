@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>H.2 Reverse-engineering symbolic reasoning</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/h2-symbolic-reasoning";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread H</span>
+    <h1>H.2 Reverse-engineering symbolic reasoning</h1>
+    <p class="lead">F.4 told us transformers often pattern-match instead of reasoning. But when a transformer <em>does</em> solve a multi-step deductive task, what is the circuit? Brinkmann et al. fully reverse-engineer one on tree path-finding and find a recognizable algorithm: backward chaining, climbing the tree one level per layer.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2402.11917 · source slug <code>brinkmann_symbolic_reasoning</code> · Brinkmann, Sheshadri, Levoso, Swoboda &amp; Bartelt, ACL 2024 Findings (Mannheim / Georgia Tech)</div>
+      <p class="claim">A transformer trained on path-finding in a tree implements backward chaining: "deduction heads" copy and climb one tree level per layer, a parallelization motif solves several subproblems at once and stashes intermediate results in register tokens, and a child-tracking heuristic avoids dead ends, validated by probing, activation patching and causal scrubbing.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2402.11917" target="_blank" rel="noopener">arXiv 2402.11917</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="c1-shortcuts-to-automata.html">C.1 Shortcuts to automata</a>
+        <a class="chip" href="c2-flip-flop.html">C.2 Induction heads</a>
+        <a class="chip" href="../part4/44-analysis-methods.html">4.4 Analysis methods</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>"Does the model reason or memorize?" is usually argued from behavior, accuracy on harder and harder benchmarks. That can never settle the question, because behavior under-determines mechanism. This paper takes the harder road: train a small transformer on a clean deductive task, then open it up and describe, with causal evidence, the exact algorithm it runs. The payoff is a vocabulary of reusable mechanistic motifs, deduction heads, register tokens, depth-bounded recurrence, that plausibly recur in larger models doing real reasoning.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/h2-backward.png" alt="Backward chaining: the model concatenates edge tokens at one position, copies the goal node to the final position, then climbs the tree one level per layer.">
+      <figcaption><span class="figsrc">Figure 1 · Brinkmann, Sheshadri, Levoso, Swoboda &amp; Bartelt, ACL 2024 Findings · <a href="https://arxiv.org/abs/2402.11917" target="_blank" rel="noopener">arXiv:2402.11917</a></span> Backward chaining. (A) Edge tokens are concatenated into a single position. (B) The goal node is copied into the final position. (C) An iterative deduction step climbs the tree one level per layer until the next move is identified.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>The task is <em>path-finding in a tree</em> (a deductive variant of Saparov &amp; He). The prompt lists the tree's edges as <span class="term" data-tip="Tokens of the form parent→child that encode one edge of the tree; the model must chain them to recover a path.">edge tokens</span>, names a start and a goal node, and the model must output the path, in particular the correct next node, which requires composing many edges. This is a formal deduction problem: the answer is determined by chaining facts, with no surface shortcut. Concretely, given edges <code>S&rarr;A, S&rarr;B, A&rarr;C, A&rarr;D, C&rarr;E</code> with start <code>S</code> and goal <code>E</code>, the path is <code>S, A, C, E</code> and the correct first move (the model's output) is <code>A</code>.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(backward chaining)</span></div>
+      <p>To find the path from start to goal, reason <em>from the goal backward</em>: find the goal's parent, then that node's parent, and so on, until you reach a node whose parent is the start. The next move is then the child of the start on this recovered chain. Each backward step consumes one edge.</p>
+    </div>
+
+    <h2>3 · The key idea: deduction heads climb one level per layer</h2>
+    <p>By probing residual states and intervening on activations, the authors pin down how the network realizes backward chaining.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Mechanism <span class="mb-name">(Brinkmann et al. 2024)</span></div>
+      <ul>
+        <li><strong>Deduction heads.</strong> A copying operation, kin to the induction head of <a href="c2-flip-flop.html">C.2</a>, that moves "current node" to "its parent". Stacked across consecutive layers, these heads climb the tree one level per layer, so a depth-\(d\) path is resolved in \(d\) layers.</li>
+        <li><strong>Parallelization via register tokens.</strong> Early layers do not chain only from the goal; they solve several sub-paths in parallel and store the partial results in selected token positions that act as <span class="term" data-tip="Token positions the model repurposes as scratch memory to hold intermediate sub-results, rather than positions carrying input content.">register tokens</span>, then combine them.</li>
+        <li><strong>Child-tracking heuristic.</strong> A separate mechanism tracks the children of the current node and whether they are leaves, pruning dead-end branches.</li>
+      </ul>
+      <p>Together these implement a <em>depth-bounded recurrent</em> computation that runs in parallel and writes intermediate results into chosen positions. The claims are checked with linear probes (do the residuals encode the predicted edges/subpaths?), activation patching, and causal scrubbing (does intervening on the hypothesized components change behavior as the algorithm predicts?).</p>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the experiments show)</span></div>
+      <p>The model is a 6-layer, single-head decoder-only transformer (about 1.2M parameters) trained on 150,000 random 16-node trees; it reaches \(99.7\%\) exact-match accuracy on 15,000 unseen trees, so it must generalize rather than memorize. The mechanism is confirmed quantitatively. A linear probe for the concatenated edge \(\texttt{[A][B]}\) jumps from \(F_1=0.11\) at the input to \(F_1=1.00\) after layer 1, and the goal-copy probe reaches \(F_1=1.00\). Causal scrubbing on the deduction heads recovers close to \(100\%\) of model performance for paths up to length \(L-1\). The parallel subpaths stored in register tokens are probed at \(F_1=92.82\%\) (layer 4), and the child-tracking and leaf probes climb to \(F_1=98.20\) and \(95.76\) by layer 6.</p>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(depth-bounded, so length-bounded)</span></div>
+      <p>"One level per layer" makes the depth limit visible: a fixed-depth transformer can backward-chain only as deep as it has layers, the parallelism motif buys a constant factor by working from both ends, not unbounded reach. This is the same serial-depth ceiling that Thread A proves and that chain-of-thought (<a href="d3-chain-of-thought.html">D.3</a>) relaxes by spending output steps.</p>
+    </div>
+
+    <h3>See it: backward chaining up the tree, one layer at a time</h3>
+    <p>Pick a goal leaf. Each "layer" applies one deduction step, replacing the current node by its parent, until the chain reaches the root/start. The number of layers used is the path depth, the budget a fixed-depth model has.</p>
+    <div class="widget" id="bc">
+      <div class="wtitle">🌲 Deduction heads: climb one parent per layer</div>
+      <div class="whelp">Backward chaining from the goal. Each step is one deduction head moving "current → parent".</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">goal leaf:
+          <select id="bcGoal" style="font-family:var(--mono);padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)"></select>
+        </label>
+        <button id="bcStep" class="primary">Apply layer ▸</button>
+        <button id="bcReset">Reset</button>
+      </div>
+      <div id="bcOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>One task, one model.</strong> The circuit is established on a synthetic tree task in a small transformer; the motifs are hypotheses about larger models, not proven there.</li>
+      <li><strong>Not unbounded reasoning.</strong> Depth-bounded recurrence means deep paths exceed the layer budget; this is a mechanism, not a route around Thread A.</li>
+      <li><strong>Backward, not the only way.</strong> The model learned backward chaining here; a different setup might learn forward chaining or a mix.</li>
+      <li><strong>Causal, but abstracted.</strong> Patching and scrubbing validate the components at a chosen level of abstraction; finer detail (exact weights) is not the unit of explanation.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Induction heads grown up.</strong> Deduction heads extend the copy circuit of <a href="c2-flip-flop.html">C.2</a> and the n-gram heads of <a href="c4-in-context-automata.html">C.4</a> into multi-step deduction.</li>
+      <li><strong>Reasoning vs. matching.</strong> The constructive counterpart to <a href="f4-compositionality-limits.html">F.4</a>: this is what genuine algorithmic reasoning looks like inside the network, when it happens.</li>
+      <li><strong>Methods.</strong> A showcase of probing + activation patching + causal scrubbing from <a href="../part4/44-analysis-methods.html">4.4</a>.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>On tree path-finding a transformer implements backward chaining: deduction heads climb one tree level per layer, a parallelization motif solves sub-paths at once and stores them in register tokens, and a child-tracking heuristic prunes dead ends, a depth-bounded recurrent algorithm verified causally. "One level per layer" makes the serial-depth limit concrete and explains why deep deductions need chain-of-thought.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      // small binary tree: index i has parent floor((i-1)/2); root = 0
+      var names = ["S", "A", "B", "C", "D", "E", "F", "g1", "g2", "g3", "g4", "g5", "g6", "g7"];
+      function parent(i) { return i <= 0 ? -1 : Math.floor((i - 1) / 2); }
+      var leaves = [7, 8, 9, 10, 11, 12, 13];
+      var goalSel = document.getElementById("bcGoal"), out = document.getElementById("bcOut");
+      leaves.forEach(function (i) { var o = document.createElement("option"); o.value = i; o.textContent = names[i]; goalSel.appendChild(o); });
+      goalSel.value = 11;
+      var cur = +goalSel.value, chain = [cur], steps = 0;
+      function draw() {
+        // levels: 0:[0], 1:[1,2], 2:[3,4,5,6], 3:[7..13]
+        var levels = [[0], [1, 2], [3, 4, 5, 6], [7, 8, 9, 10, 11, 12, 13]];
+        var html = "";
+        levels.forEach(function (lv, d) {
+          html += "<div style='display:flex;gap:8px;justify-content:center;margin:4px 0'>";
+          lv.forEach(function (i) {
+            var onChain = chain.indexOf(i) !== -1;
+            var isCur = i === cur;
+            var bg = isCur ? "var(--accent-2)" : (onChain ? "var(--accent)" : "#475569");
+            html += "<span style='display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:26px;padding:0 6px;border-radius:6px;background:" +
+              bg + ";color:#fff;font-family:var(--mono);font-size:.76rem;font-weight:700'>" + names[i] + "</span>";
+          });
+          html += "</div>";
+        });
+        var done = cur === 0;
+        out.innerHTML = html +
+          "<div style='font-family:var(--sans);font-size:.84rem;color:var(--text-soft);margin-top:8px'>" +
+          "layers applied: <strong>" + steps + "</strong> · current node: <strong>" + names[cur] + "</strong>" +
+          (done ? " · reached the start S, path depth = " + steps + " (needs " + steps + " layers)" : " · next deduction: " + names[cur] + " → " + names[parent(cur)]) +
+          "</div>";
+      }
+      document.getElementById("bcStep").onclick = function () { if (cur > 0) { cur = parent(cur); chain.push(cur); steps++; draw(); } };
+      document.getElementById("bcReset").onclick = function () { cur = +goalSel.value; chain = [cur]; steps = 0; draw(); };
+      goalSel.onchange = function () { cur = +goalSel.value; chain = [cur]; steps = 0; draw(); };
+      draw();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A.4 A logic for transformers</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/a4-logic-for-transformers";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread A</span>
+    <h1>A.4 A logic for transformers</h1>
+    <p class="lead">Circuits give an upper bound; logic gives a language to write it in. Any log-precision transformer can be translated into a sentence of first-order logic with majority quantifiers, \(\mathsf{FO(M)}\). That turns "this transformer cannot do X" into "X is not definable with counting quantifiers", a proof you can do with a pencil.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2210.02671 · source slug <code>merrill_logic_logprecision</code> · Merrill &amp; Sabharwal, NeurIPS 2023 (NYU / AI2)</div>
+      <p class="claim">Every log-precision transformer can be expressed as a sentence of first-order logic extended with majority quantifiers over positions, \(\mathsf{FO(M)}\). Because \(\mathsf{FO(M)}\) captures exactly uniform \(\mathsf{TC}^0\), this is a tight, machine-free characterization: a language a transformer can recognize must be \(\mathsf{FO(M)}\)-definable.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2210.02671" target="_blank" rel="noopener">arXiv 2210.02671</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/07-logic-descriptive-complexity.html">0.7 Logic &amp; descriptive complexity</a>
+        <a class="chip" href="a3-saturated-tc0.html">A.3 TC0 upper bound</a>
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuits</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Circuit bounds (A.2, A.3) are powerful but awkward to wield: proving a language is outside \(\mathsf{TC}^0\) means reasoning about gate families. Descriptive complexity offers a friendlier handle. By <span class="term" data-tip="The theorem (Barrington, Immerman, Straubing) that first-order logic with majority quantifiers defines exactly the languages in uniform TC0.">a classical equivalence</span>, \(\mathsf{FO(M)} = \) uniform \(\mathsf{TC}^0\). So if you can argue that a property is not expressible by a logical sentence whose only counting device is "for the majority of positions...", you have shown no log-precision transformer recognizes it. Logic, not circuits, becomes the working tool (and it is the same logic the C-RASP story of <a href="../foundations/07-logic-descriptive-complexity.html">0.7</a> lives inside).</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/a4-fom.png" alt="A first-order logic with majority sentence defining the language a^m b^m.">
+      <figcaption><span class="figsrc">Figure 1 · Merrill &amp; Sabharwal, NeurIPS 2023 · <a href="https://arxiv.org/abs/2210.02671" target="_blank" rel="noopener">arXiv:2210.02671</a></span> An \(\mathsf{FO(M)}\) sentence defining \(a^m b^m\): quantifiers range over positions, predicates read the symbol and order, and the majority quantifier counts. Any log-precision transformer's behavior is some such sentence.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>The logic has variables ranging over <strong>positions</strong> \(1,\dots,n\), an order relation \(i<j\), predicates \(Q_a(i)\) ("position \(i\) holds symbol \(a\)"), the usual \(\exists,\forall,\wedge,\vee,\neg\), and one extra quantifier:</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(the majority quantifier)</span></div>
+      <p>\(\mathsf{M}\,i\,\varphi(i)\) is true iff \(\varphi(i)\) holds for <em>more than half</em> of the positions \(i\). Adding \(\mathsf{M}\) to first-order logic over strings gives \(\mathsf{FO(M)}\). Plain \(\mathsf{FO}[<]\) defines exactly the star-free (regular, aperiodic) languages; the majority quantifier is precisely the counting power that lifts it to \(\mathsf{TC}^0\). For instance, on the string <code>a a b a b</code> the sentence \(\mathsf{M}\,i\,Q_a(i)\) ("most positions hold \(a\)") is true, since three of the five positions are \(a\); on <code>a b b</code> it is false.</p>
+    </div>
+
+    <h2>3 · The key idea: compile the forward pass into a sentence</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Merrill &amp; Sabharwal 2023)</span></div>
+      <p>For every log-precision transformer there is an \(\mathsf{FO(M)}\) sentence true on exactly the strings it accepts. Hence the languages recognizable by log-precision transformers are contained in \(\mathsf{FO(M)} = \) uniform \(\mathsf{TC}^0\).</p>
+    </div>
+    <p>The translation mirrors the architecture. Position-wise computations become formulas with a free position variable; an attention head's averaged read becomes a majority/counting subformula over the positions it attends to; stacking layers composes formulas. Log precision is what keeps every intermediate quantity expressible by a bounded logical object. The payoff is a clean impossibility recipe: to rule a language out, show it is not \(\mathsf{FO(M)}\)-definable.</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(why this is the most useful upper bound)</span></div>
+      <p>\(\mathsf{FO(M)}\) is the bound the rest of the book actually computes with. The length-generalization fragment <span class="term" data-tip="C-RASP: a restricted transformer-programming language; a strict fragment of FO(M) whose programs tend to length-generalize.">C-RASP</span> sits inside it (<a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>), the survey (<a href="g1-survey.html">G.1</a>) states results in it, and "is this task \(\mathsf{FO(M)}\)-definable?" is the quick test for whether a transformer could even represent it.</p>
+    </div>
+
+    <h3>See it: evaluate an FO(M) sentence</h3>
+    <p>Type a string over \(\{a,b\}\) and evaluate a sentence whose only counting tool is the majority quantifier. The middle option, "more positions are \(a\) than \(b\)", is a majority statement; the others are plain first-order.</p>
+    <div class="widget" id="fom">
+      <div class="wtitle">∀∃M · Evaluate a sentence over positions</div>
+      <div class="whelp">Majority quantifiers are exactly the power that takes FO[&lt;] up to TC⁰.</div>
+      <div class="controls">
+        <input id="fomIn" value="a a b a b" style="font-family:var(--mono);width:min(100%,240px);padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+        <select id="fomS" style="font-family:var(--mono);padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+          <option value="exists">∃ i. Q_a(i)  (some a)</option>
+          <option value="maj">M i. Q_a(i)  (majority are a)</option>
+          <option value="first">first symbol is a</option>
+        </select>
+      </div>
+      <div id="fomOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>It is an upper bound.</strong> \(\mathsf{FO(M)}\)-definable means "could be represented", not "is learned" by training.</li>
+      <li><strong>Log precision assumed.</strong> The clean equality needs \(O(\log n)\) precision; other regimes shift the logic.</li>
+      <li><strong>Not the tightest possible for every variant.</strong> Unique-hard attention is lower (\(\mathsf{AC}^0=\mathsf{FO}\) with other predicates, A.2); the logic must match the model.</li>
+      <li><strong>One forward pass.</strong> Chain-of-thought changes the object being characterized (<a href="d3-chain-of-thought.html">D.3</a>).</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The foundation.</strong> Builds directly on \(\mathsf{FO}[<]\), MSO and \(\mathsf{FO(M)}\) from <a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>.</li>
+      <li><strong>The circuit twin.</strong> Restates the \(\mathsf{TC}^0\) bound of <a href="a3-saturated-tc0.html">A.3</a> in logic.</li>
+      <li><strong>Practical fragment.</strong> C-RASP and length generalization (<a href="f2-length-generalization.html">F.2</a>) live inside this logic; the survey <a href="g1-survey.html">G.1</a> uses it as the lingua franca.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That every log-precision transformer is some \(\mathsf{FO(M)}\) sentence, first-order logic plus a majority (counting) quantifier, and that \(\mathsf{FO(M)} = \) uniform \(\mathsf{TC}^0\). This converts circuit impossibility into a definability question you can settle with logic, the working test for "could a transformer represent this language at all?".</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var IN = document.getElementById("fomIn"), S = document.getElementById("fomS"), out = document.getElementById("fomOut");
+      function render() {
+        var toks = IN.value.trim().split(/\s+/).filter(Boolean), n = toks.length;
+        var na = toks.filter(function (t) { return t === "a"; }).length, nb = n - na, val, why;
+        if (S.value === "exists") { val = na > 0; why = "true iff at least one position holds a (" + na + " do)."; }
+        else if (S.value === "maj") { val = na * 2 > n; why = na + " of " + n + " positions are a; majority needs more than " + (n / 2) + "."; }
+        else { val = toks[0] === "a"; why = "first symbol is '" + (toks[0] || "ε") + "'."; }
+        out.innerHTML = "<span style='display:inline-block;padding:4px 12px;border-radius:8px;font-family:var(--sans);font-weight:700;font-size:.85rem;background:" +
+          (val ? "rgba(13,148,136,.15);color:var(--accent-2)" : "rgba(220,38,38,.12);color:#dc2626") + "'>" + (val ? "TRUE" : "FALSE") + "</span>" +
+          "<span style='font-family:var(--sans);font-size:.83rem;color:var(--text-soft);margin-left:10px'>" + why + "</span>" +
+          (S.value === "maj" ? "<div style='font-family:var(--sans);font-size:.78rem;color:var(--muted);margin-top:5px'>This needs the majority quantifier, the step from FO[&lt;] (star-free) up to FO(M) = TC⁰.</div>" : "");
+      }
+      IN.oninput = render; S.onchange = render; render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4.2 Designing synthetic tasks &amp; data</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part4/42-tasks-and-data";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part IV · The empirical playbook</span>
+    <h1>4.2 Designing synthetic tasks &amp; data</h1>
+    <p class="lead">The dataset <em>is</em> the experiment. A sloppy sampler can let a model pass by exploiting a cue that has nothing to do with the intended ability; a careful one turns a vague question ("can it count?") into a sharp, falsifiable measurement. This chapter is the data-design half of the empirical loop.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/01-what-is-a-formal-language.html">0.1 Languages</a>
+        <a class="chip" href="../foundations/04-counter-and-dyck.html">0.4 Counter &amp; Dyck</a>
+        <a class="chip" href="41-empirical-turn.html">4.1 The empirical turn</a>
+      </div>
+    </div>
+
+    <h2>Recognition vs. transduction</h2>
+    <p>Synthetic tasks come in two shapes, and they require different data and metrics:</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(the two task shapes)</span></div>
+      <p><strong>Recognition</strong> (classification): input is a string \(w\), label is one bit, "is \(w \in L\)?" Used for PARITY, \(a^nb^n\), Dyck. Metric: accuracy on balanced positive/negative sets. <strong>Transduction</strong> (seq2seq): input is a string, target is another string, e.g. <code>copy</code>, <code>reverse</code>, <code>sort</code>, integer addition. Metric: exact-match (every output token correct), which is far stricter than per-token accuracy.</p>
+    </div>
+
+    <h2>Terminology: reading the "level" labels</h2>
+    <p>The atlas below tags every task with a <em>level</em>, a shorthand for "how hard is this pattern, and along which ruler?" Those tags (\(\mathsf{AC}^0\), star-free, context-free, non-solvable, and so on) come from the three measuring sticks built up in Part 0: the <strong>Chomsky ladder</strong> (how much memory a recognizer needs), <strong>circuit complexity</strong> (how much parallel depth), and a little <strong>group theory</strong> (how unavoidably sequential a state-tracking task is). This table gathers them in one place so the atlas reads on its own; each row links back to its full treatment. If a label is unfamiliar, read its plain-language meaning and its one-line litmus example, then return to the table.</p>
+
+    <h3>Circuit-complexity &amp; logic labels (how parallel can it be?)</h3>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Label</th><th>Plain-language meaning</th><th>Litmus example</th><th>Defined in</th></tr></thead>
+        <tbody>
+          <tr><td>\(\mathsf{AC}^0\)</td><td>What a constant-depth, polynomial-size circuit of unbounded-fan-in AND/OR/NOT gates can compute: "extremely parallel, but cannot genuinely count." A single attention layer is roughly this strong.</td><td><strong>cannot</strong> do PARITY</td><td><a href="../foundations/06-circuit-complexity.html">0.6</a></td></tr>
+          <tr><td>\(\mathsf{TC}^0\)</td><td>\(\mathsf{AC}^0\) plus MAJORITY (threshold) gates, so it <em>can</em> count and average. This is the class that most tightly bounds a fixed-depth transformer's forward pass.</td><td>MAJORITY; fixed transformers</td><td><a href="../foundations/06-circuit-complexity.html">0.6</a>, <a href="../part2/a3-saturated-tc0.html">A.3</a></td></tr>
+          <tr><td>\(\mathsf{NC}^1\)</td><td>What logarithmic-depth, bounded-fan-in circuits can compute; believed strictly above \(\mathsf{TC}^0\). Equals the power of bounded-width sequential state machines.</td><td>\(S_5\) word problem</td><td><a href="../foundations/06-circuit-complexity.html">0.6</a></td></tr>
+          <tr><td>star-free</td><td>A regular language describable with union, concatenation and complement but <em>no</em> Kleene-star repetition; equivalently, definable in first-order logic over positions. No modular counting.</td><td>FIRST, FLIP-FLOP</td><td><a href="../foundations/07-logic-descriptive-complexity.html">0.7</a></td></tr>
+          <tr><td>non-star-free</td><td>Still regular, but genuinely needs modular ("every \(k\)-th") counting, so the star cannot be eliminated. Such languages sit <em>outside</em> \(\mathsf{AC}^0\).</td><td>PARITY (count 1s mod 2)</td><td><a href="../foundations/07-logic-descriptive-complexity.html">0.7</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Memory &amp; algebraic-structure labels (what must it remember?)</h3>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Label</th><th>Plain-language meaning</th><th>Litmus example</th><th>Defined in</th></tr></thead>
+        <tbody>
+          <tr><td>regular</td><td>Recognizable with fixed, finite memory (a DFA); the bottom rung of the Chomsky ladder.</td><td>Tomita grammars</td><td><a href="../foundations/02-regular-languages-and-automata.html">0.2</a></td></tr>
+          <tr><td>counter language</td><td>Needs one or more unbounded <em>counters</em> that go up and down, but not a full stack.</td><td>Shuffle-Dyck</td><td><a href="../foundations/04-counter-and-dyck.html">0.4</a></td></tr>
+          <tr><td>context-free</td><td>Needs a single <em>stack</em> (a pushdown automaton): matched, nested structure.</td><td>Dyck, \(a^n b^n\)</td><td><a href="../foundations/03a-context-free-languages.html">0.3.1</a></td></tr>
+          <tr><td>context-sensitive</td><td>Needs a read/write tape bounded by the input length (an LBA): several coupled counts at once.</td><td>\(a^n b^n c^n\)</td><td><a href="../foundations/03b-context-sensitive-languages.html">0.3.2</a></td></tr>
+          <tr><td>hierarchical</td><td>Tree-shaped, nested dependencies as in natural-language syntax; informally, "context-free-like structure in real data."</td><td>subject-verb agreement</td><td><a href="../foundations/03a-context-free-languages.html">0.3.1</a></td></tr>
+          <tr><td>group word problem</td><td>"Given a sequence of moves drawn from a group, where do you end up?" Composing the moves is exactly state tracking; the decision version asks whether you return to the identity.</td><td>modular addition, \(S_5\)</td><td><a href="../part2/c3-illusion-of-state.html">C.3</a></td></tr>
+          <tr><td>abelian / cyclic group</td><td>A group whose moves <em>commute</em> (order does not matter), which makes the task easy to parallelize.</td><td>addition mod \(p\)</td><td><a href="../part2/h1-clock-and-pizza.html">H.1</a></td></tr>
+          <tr><td>(non-)solvable group; \(\mathsf{NC}^1\)-complete</td><td>An algebraic property of a group. A <em>non-solvable</em> group (the smallest is \(S_5\)) has an \(\mathsf{NC}^1\)-complete word problem: it is <em>inherently sequential</em>, so no shallow parallel circuit can shortcut the step-by-step state update.</td><td>\(S_5\) permutation composition</td><td><a href="../part2/c3-illusion-of-state.html">C.3</a></td></tr>
+          <tr><td>inherently serial</td><td>Solving it needs depth that grows with the number of steps; it cannot be flattened into a constant-depth parallel circuit.</td><td>iterated squaring</td><td><a href="../part2/d3-chain-of-thought.html">D.3</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>A few rows in the atlas are tagged by experimental <em>type</em> rather than a complexity class: <strong>communication-complexity</strong> tasks bound how much information an attention head of a given width can route (<a href="../part2/d1-representational-strengths.html">D.1</a>); <strong>parallel-round / MPC</strong> tasks read transformer depth as rounds of massively-parallel computation (<a href="../part2/d2-parallel-log-depth.html">D.2</a>); and <strong>compositional</strong>, <strong>in-context</strong>, <strong>arithmetic</strong> or <strong>symbolic</strong> describe what the experiment probes, not where the language sits on a ruler.</p>
+
+    <h2 id="atlas">Atlas: every task studied in Part II</h2>
+    <p>The same handful of languages recur across the whole literature. This atlas is the full catalogue: <em>every</em> formal-language and algorithmic task that the Part II papers actually run, grouped by where it sits on the rulers of Part 0, with what it is meant to probe and the chapters that use it. It doubles as a reverse index: pick a task, find the chapters; pick a chapter, see which tasks it shares with the rest of the book. Each becomes a dataset by the recognition-or-transduction recipe above. <strong>Hover (or keyboard-focus) any task name</strong> for a few concrete example sequences from that task.</p>
+
+    <h3>Regular &amp; sub-regular (counting, threshold, state)</h3>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Task</th><th>Level</th><th>Probes</th><th>Part II chapters</th></tr></thead>
+        <tbody>
+          <tr><td><span class="term" data-tip="Label = is the count of 1s even? 1011 → three 1s (odd) ✗; 110101 → four 1s (even) ✓; 1000 → one 1 (odd) ✗. Flipping any single bit flips the answer.">PARITY (even # of 1s)</span></td><td>regular, non-star-free, \(\notin\mathsf{AC}^0\)</td><td>modular counting; input sensitivity</td><td><a href="../part2/a1-hahn-limitations.html">A.1</a>, <a href="../part2/a2-hard-attention-ac0.html">A.2</a>, <a href="../part2/a3-saturated-tc0.html">A.3</a>, <a href="../part2/a5-sensitive-functions.html">A.5</a>, <a href="../part2/b1-recognizing-fls.html">B.1</a>, <a href="../part2/b2-overcoming-limitation.html">B.2</a>, <a href="../part2/d3-chain-of-thought.html">D.3</a>, <a href="../part2/f1-chomsky-hierarchy.html">F.1</a></td></tr>
+          <tr><td><span class="term" data-tip="Label = the first symbol. 1010 ✓ (starts with 1); 0111 ✗ (starts with 0). Only position 1 matters, no matter how long the string.">FIRST (starts with 1)</span></td><td>regular, star-free</td><td>single long-range lookup</td><td><a href="../part2/b2-overcoming-limitation.html">B.2</a></td></tr>
+          <tr><td><span class="term" data-tip="Accept if the 1s outnumber the 0s. 11010 ✓ (three 1s vs two 0s); 10001 ✗ (two vs three); 1100 ✗ (a tie).">MAJORITY</span></td><td>\(\mathsf{TC}^0\), threshold</td><td>counting via averaging</td><td><a href="../part2/a2-hard-attention-ac0.html">A.2</a>, <a href="../part2/a3-saturated-tc0.html">A.3</a></td></tr>
+          <tr><td><span class="term" data-tip="Stream of (set b) / (ignore b) / read. set1 ignore0 read → 1; set0 set1 read → 1. A read returns the most recently set bit.">FLIP-FLOP (set / reset / read)</span></td><td>regular, star-free</td><td>long-range state tracking; attention glitches</td><td><a href="../part2/c1-shortcuts-to-automata.html">C.1</a>, <a href="../part2/c2-flip-flop.html">C.2</a></td></tr>
+          <tr><td><span class="term" data-tip="Generic regular patterns. (0|1)*1 = 'ends in 1': 0101 ✓, 1000 ✗. Tomita #4 = 'no 000 substring': 1011 ✓, 10001 ✗.">Tomita grammars; regular expressions</span></td><td>regular</td><td>generic regular recognition</td><td><a href="../part2/b1-recognizing-fls.html">B.1</a>, <a href="../part2/f1-chomsky-hierarchy.html">F.1</a></td></tr>
+          <tr><td><span class="term" data-tip="Equal a-block then b-block. aabb ✓, ab ✓, aaabbb ✓; aab ✗ (counts differ), abab ✗ (wrong order).">\(a^m b^m\) (as FO(M) example)</span></td><td>regular / counting</td><td>logical definability</td><td><a href="../part2/a4-logic-for-transformers.html">A.4</a></td></tr>
+          <tr><td><span class="term" data-tip="Track your position on a k-cycle as you take +1 / -1 steps. 5-cycle from 0 with +1 +1 -1: 0→1→2→1, ending at 1.">cycle navigation (moves on a \(k\)-cycle)</span></td><td>regular (cyclic group)</td><td>position-independent state on a cycle</td><td><a href="../part2/f1-chomsky-hierarchy.html">F.1</a></td></tr>
+          <tr><td><span class="term" data-tip="Reads the same forwards and backwards. abba ✓, abcba ✓; abca ✗, abb ✗.">PALINDROME</span></td><td>context-free (here as hard-attention trace)</td><td>matched-position comparison</td><td><a href="../part2/a2-hard-attention-ac0.html">A.2</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Group word problems &amp; automaton state tracking</h3>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Task</th><th>Level</th><th>Probes</th><th>Part II chapters</th></tr></thead>
+        <tbody>
+          <tr><td><span class="term" data-tip="Running sum of the inputs mod p. mod 5: 3,4 → 2; 1,2,4 → 2. Output is the total taken mod p.">modular / cyclic-group addition (mod \(p\))</span></td><td>abelian group word problem</td><td>algebraic structure; grokking</td><td><a href="../part2/f3-grokking.html">F.3</a>, <a href="../part2/h1-clock-and-pizza.html">H.1</a>, <a href="../part2/h3-arithmetic-mediation.html">H.3</a></td></tr>
+          <tr><td><span class="term" data-tip="Compose permutations of {1..5} left to right. g=(1 2 3 4 5), h=(1 2): apply g then h → (1,3,4,5,2). Order matters; the group is not commutative.">\(S_5\) / permutation composition (word problem)</span></td><td>\(\mathsf{NC}^1\)-complete, non-solvable</td><td>inherently sequential state tracking</td><td><a href="../part2/c1-shortcuts-to-automata.html">C.1</a>, <a href="../part2/c3-illusion-of-state.html">C.3</a>, <a href="../part2/d3-chain-of-thought.html">D.3</a></td></tr>
+          <tr><td><span class="term" data-tip="Replay a given automaton on the input, outputting its state after each step. mod-3 sum automaton on 1 2 2 0 1 → states 1,0,2,2,0 (running total mod 3).">general DFA / semiautomaton simulation</span></td><td>regular</td><td>can a forward pass shortcut a long run?</td><td><a href="../part2/c1-shortcuts-to-automata.html">C.1</a>, <a href="../part2/c4-in-context-automata.html">C.4</a></td></tr>
+          <tr><td><span class="term" data-tip="Square repeatedly mod m. x=3, mod 7: 3 → 2 → 4 → 2 → ... each step needs the previous result, so there is no parallel shortcut.">iterated squaring; circuit value problem</span></td><td>inherently serial</td><td>serial depth vs. CoT steps</td><td><a href="../part2/d3-chain-of-thought.html">D.3</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Context-free &amp; hierarchical (brackets, counters)</h3>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Task</th><th>Level</th><th>Probes</th><th>Part II chapters</th></tr></thead>
+        <tbody>
+          <tr><td><span class="term" data-tip="Balanced ( ) only. (()) ✓, ()() ✓; ()) ✗ (closes too soon), (() ✗ (left open).">Dyck-1 (one bracket type)</span></td><td>context-free (one counter)</td><td>nesting depth; counting</td><td><a href="../part2/b1-recognizing-fls.html">B.1</a>, <a href="../part2/e1-rnn-hierarchy.html">E.1</a></td></tr>
+          <tr><td><span class="term" data-tip="Balanced with correctly matched bracket types. ([]) ✓; ([)] ✗ (crossing); with depth cap D=2, ((())) ✗ (nested too deep).">Dyck-\(k\); bounded-depth Dyck-\((k,D)\)</span></td><td>context-free</td><td>a stack vs. a depth-bounded shortcut</td><td><a href="../part2/b3-bounded-hierarchical.html">B.3</a>, <a href="../part2/b6-pushdown-layers.html">B.6</a>, <a href="../part2/h6-dyck-interpretability.html">H.6</a></td></tr>
+          <tr><td><span class="term" data-tip="Each bracket type must balance on its own, but interleaving is allowed. ([)] ✓ (crossing is fine here); (] ✗; (() ✗.">Shuffle-Dyck (\(k\) independent bracket types)</span></td><td>counter language</td><td>parallel counters; RASP</td><td><a href="../part2/b1-recognizing-fls.html">B.1</a>, <a href="../part2/b4-rasp.html">B.4</a></td></tr>
+          <tr><td><span class="term" data-tip="Is it a well-formed boolean expression? (0∨1)∧1 ✓; ((1)) ✓; (0∨)∧1 ✗ (missing operand); )1( ✗.">n-ary Boolean expressions (well-formedness)</span></td><td>counter language</td><td>nesting via attention-counting</td><td><a href="../part2/b1-recognizing-fls.html">B.1</a></td></tr>
+          <tr><td><span class="term" data-tip="Equal a-block then b-block. aabb ✓, aaabbb ✓; aabbb ✗ (three b's), abab ✗ (wrong order).">\(a^n b^n\)</span></td><td>context-free</td><td>one-counter balance</td><td><a href="../part2/b1-recognizing-fls.html">B.1</a>, <a href="../part2/f1-chomsky-hierarchy.html">F.1</a></td></tr>
+          <tr><td><span class="term" data-tip="Tasks needing up/down counters, e.g. equal #a and #b in any order. aabb ✓, abab ✓, baab ✓; aab ✗ (counts differ).">counter / \(k\)-counter languages, dynamic counting</span></td><td>(counter) beyond regular</td><td>RNN vs. LSTM counting power</td><td><a href="../part2/b1-recognizing-fls.html">B.1</a>, <a href="../part2/e1-rnn-hierarchy.html">E.1</a></td></tr>
+          <tr><td><span class="term" data-tip="Strings derivable from a fixed toy grammar, e.g. S→AB, A→aa, B→b|Ab gives aab, aaab, ...; strings the grammar cannot derive are the negatives.">synthetic CFG generation (cfg3)</span></td><td>context-free</td><td>does a GPT learn the grammar's structure?</td><td><a href="../part2/h5-cfg-probing.html">H.5</a></td></tr>
+          <tr><td><span class="term" data-tip="Subject-verb agreement across nested clauses. 'the keys to the cabinet are here' ✓; 'the keys to the cabinet is here' ✗.">syntactic generalization (subject-verb agreement, BLIMP / SG-test)</span></td><td>hierarchical (natural language)</td><td>agreement across nested clauses; stack bias</td><td><a href="../part2/b6-pushdown-layers.html">B.6</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Context-sensitive &amp; beyond</h3>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Task</th><th>Level</th><th>Probes</th><th>Part II chapters</th></tr></thead>
+        <tbody>
+          <tr><td><span class="term" data-tip="Equal blocks of a's, then b's, then c's. aabbcc ✓, abc ✓; aabbc ✗, aaabbbcc ✗.">\(a^n b^n c^n\)</span></td><td>context-sensitive</td><td>two-counter balance</td><td><a href="../part2/b1-recognizing-fls.html">B.1</a>, <a href="../part2/f1-chomsky-hierarchy.html">F.1</a></td></tr>
+          <tr><td><span class="term" data-tip="The text after # must copy the text before it. abc#abc ✓, ab#ab ✓; abc#abd ✗, abc#ab ✗.">\(w\#w\) duplication / matching</span></td><td>context-sensitive</td><td>content-addressed copy</td><td><a href="../part2/f1-chomsky-hierarchy.html">F.1</a></td></tr>
+          <tr><td><span class="term" data-tip="Arithmetic on binary numbers. 101+011 = 1000 (5+3=8); 11×10 = 110 (3×2=6). Often digit-reversed so carries line up.">binary addition; binary multiplication</span></td><td>encoding-dependent (CS-ish)</td><td>carry propagation; serial structure</td><td><a href="../part2/f1-chomsky-hierarchy.html">F.1</a>, <a href="../part2/f4-compositionality-limits.html">F.4</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Algorithmic transduction &amp; length generalization</h3>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Task</th><th>Shape</th><th>Probes</th><th>Part II chapters</th></tr></thead>
+        <tbody>
+          <tr><td><span class="term" data-tip="copy: a b c → a b c; reverse: a b c → c b a; duplicate: a b → a b a b.">copy / reverse / duplicate</span></td><td>transduction</td><td>indexing; length extrapolation; RASP-L</td><td><a href="../part2/b4-rasp.html">B.4</a>, <a href="../part2/f1-chomsky-hierarchy.html">F.1</a>, <a href="../part2/f2-length-generalization.html">F.2</a></td></tr>
+          <tr><td><span class="term" data-tip="sort: 3 1 2 → 1 2 3; histogram: a b a → 2 1 2 (count of each token's type); most-frequent: a b a → a.">sort; histogram / double-histogram; most-frequent</span></td><td>transduction</td><td>canonical RASP programs</td><td><a href="../part2/b4-rasp.html">B.4</a>, <a href="../part2/b5-transformer-programs.html">B.5</a></td></tr>
+          <tr><td><span class="term" data-tip="47 + 85 → 132. Often fed digit-reversed, '7 4 + 5 8' → '2 3 1', so the carry aligns left to right.">integer / decimal addition</span></td><td>transduction</td><td>positional encoding &amp; carry alignment</td><td><a href="../part2/f2-length-generalization.html">F.2</a></td></tr>
+          <tr><td><span class="term" data-tip="SCAN maps commands to action sequences. 'jump twice' → JUMP JUMP; 'walk and jump' → WALK JUMP. Tests novel command combinations.">SCAN / compositional commands; tree-depth tasks</span></td><td>seq2seq</td><td>systematic / hierarchical generalization</td><td><a href="../part2/f2-length-generalization.html">F.2</a>, <a href="../part2/f3-grokking.html">F.3</a></td></tr>
+          <tr><td><span class="term" data-tip="bucket sort small ints: 2 0 2 1 → 0 1 2 2; set ops: union of {1,3} and {3,4} → {1,3,4}.">bucket sort; set / interval operations</span></td><td>transduction</td><td>full Chomsky-hierarchy battery</td><td><a href="../part2/f1-chomsky-hierarchy.html">F.1</a>, <a href="../part2/f5-recognizers-flare.html">F.5</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Parallelism, reasoning &amp; in-context (the empirical / mechanistic cluster)</h3>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Task</th><th>Level / type</th><th>Probes</th><th>Part II chapters</th></tr></thead>
+        <tbody>
+          <tr><td><span class="term" data-tip="qSA: output the mean of the values at a few queried positions. Triple detection (Match3): do any three entries sum to 0 mod p? e.g. p=5, list 3 1 4 2.">sparse averaging (\(q\text{SA}\)); triple detection</span></td><td>communication-complexity tasks</td><td>width strengths vs. limits</td><td><a href="../part2/d1-representational-strengths.html">D.1</a></td></tr>
+          <tr><td><span class="term" data-tip="Follow pointers k steps. array [2,3,1,0], 3-hop from 0: 0→2→1→3 (answer 3). Connectivity: are nodes u and v linked?">\(k\)-hop / pointer chasing; graph connectivity</span></td><td>parallel-round (MPC) tasks</td><td>depth = parallel rounds</td><td><a href="../part2/d2-parallel-log-depth.html">D.2</a></td></tr>
+          <tr><td><span class="term" data-tip="35 × 12 → 420; logic-grid 'Einstein' puzzles solved from clues; DP e.g. max non-adjacent sum of 3 2 7 10 → 13 (3+10).">multi-digit multiplication; Einstein puzzles; dynamic programming</span></td><td>compositional reasoning</td><td>where compositional accuracy collapses</td><td><a href="../part2/f4-compositionality-limits.html">F.4</a>, <a href="../part2/d3-chain-of-thought.html">D.3</a></td></tr>
+          <tr><td><span class="term" data-tip="Compose facts: 'A's mother is B' + 'B's employer is C' → 'A's mother's employer is C'. Comparison: Alice age 31 vs Bob age 27 → who is older?">implicit multi-hop reasoning (composition &amp; comparison of facts)</span></td><td>knowledge-graph reasoning</td><td>grokked latent reasoning circuits</td><td><a href="../part2/h4-grokked-reasoners.html">H.4</a></td></tr>
+          <tr><td><span class="term" data-tip="Induction: ...A B ... A → predict B. In-context (ab)*: prompt 'ab # abab # ab #' and continue the pattern. n-gram: predict the next token from the recent k-gram.">induction / repeated-token copying; in-context DFA learning; \(n\)-gram</span></td><td>in-context</td><td>induction &amp; n-gram heads as automata</td><td><a href="../part2/c2-flip-flop.html">C.2</a>, <a href="../part2/c4-in-context-automata.html">C.4</a></td></tr>
+          <tr><td><span class="term" data-tip="Probe a trained model on a prompt like '15 + 27 =' → 42, then trace which layers and heads carry out the computation.">arithmetic (addition / subtraction) in trained LMs</span></td><td>arithmetic</td><td>causal mediation of the computation</td><td><a href="../part2/h3-arithmetic-mediation.html">H.3</a></td></tr>
+          <tr><td><span class="term" data-tip="Apply inference rules step by step. Given A→B, B→C, and A, derive C.">multi-step symbolic / propositional reasoning</span></td><td>symbolic</td><td>reverse-engineering the reasoning circuit</td><td><a href="../part2/h2-symbolic-reasoning.html">H.2</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(two papers carry the whole atlas)</span></div>
+      <p>Most chapters use one or two tasks to make a single point. Two are deliberate batteries that span the whole table: Delétang et al.'s Chomsky-hierarchy study (<a href="../part2/f1-chomsky-hierarchy.html">F.1</a>) runs ~15 tasks across all four tiers under one length-generalization protocol, and ChomskyBench (Dong et al.) does the same for <em>real</em> LLMs. When you need a task at a known level, start from one of those rather than reinventing the sampler.</p>
+    </div>
+
+    <h2>Sampling: where experiments quietly break</h2>
+    <p>The atlas tells you a task's <em>level</em>; the sampler decides whether your experiment actually tests it. Picking a task is the easy half. Turning it into train and test sets is where the experiment silently succeeds or fails, because the sampler quietly fixes the statistics of the data, and a model will learn whatever cue is cheapest to fit.</p>
+    <p>The recurring failure mode is a <span class="term" data-tip="A surface statistic that correlates with the label on your sampled data but is unrelated to the structure you meant to test, e.g. string length, token frequency, or a positional pattern.">shortcut</span>: some surface feature that happens to predict the label on <em>your</em> distribution but has nothing to do with counting, nesting, or state. If such a feature exists, gradient descent finds it before it finds the intended algorithm, so the model can post high accuracy while having learned nothing about the property. A surprising number of "transformers can / cannot do \(X\)" disagreements dissolve once you notice that one side's sampler leaked a shortcut. The craft is in closing those leaks, mostly in the negatives, the balance, and the lengths.</p>
+    <ul>
+      <li><strong>Hard negatives.</strong> For \(a^nb^n\), a negative pool of random strings is too easy: a model can win by checking "all <code>a</code>s before all <code>b</code>s," never comparing counts. The honest negatives are near-misses like \(a^nb^{n\pm1}\) or \(a^{n+1}b^{n-1}\). The general principle: a negative should differ from a positive <em>only</em> in the property under test, so the decision boundary is forced to run through that property and nowhere else. Your measured accuracy is only as strong as your hardest negative.</li>
+      <li><strong>Class balance and the majority baseline.</strong> Uniformly random bracket strings are almost never balanced, so an unfiltered sample is wildly skewed and "always reject" already scores well. Construct the 50/50 split deliberately, and always report the majority-class baseline next to the model so a degenerate constant predictor cannot pass for competence.</li>
+      <li><strong>No length leak.</strong> If positives and negatives have different length distributions, length becomes a free label and the model learns to count characters instead of solving the task. Match the length distributions of the two classes bucket by bucket. This is the most common silent leak precisely because it is invisible in an aggregate accuracy number; only per-length curves reveal it.</li>
+      <li><strong>Coverage of the structural parameter.</strong> Sample the structural knob \(n\) (the depth, count, or number of hops) across its <em>whole</em> training range, not just a few favoured values. Train on a sparse set of \(n\) and the model interpolates between memorized cases, so what looks like generalization is really interpolation, and it collapses on the values you skipped.</li>
+      <li><strong>No train/test contamination.</strong> With a small alphabet and short lengths the space of strings is tiny, so a naive random split silently places identical (or trivially related) examples in both train and test, inflating the score. De-duplicate across the split, and for transduction check that no input/output pair is shared. The danger grows as lengths shrink.</li>
+      <li><strong>Tokenization is part of the task.</strong> How a string is broken into tokens changes its difficulty: one digit per token, BPE merges, or a single delimiter can each make the same arithmetic easier or harder, because they change which positions a head must align. Fix and report the tokenization; it is a design choice, not a neutral preprocessing step (a theme picked up for addition in <a href="../part2/f2-length-generalization.html">F.2</a> and <a href="43-training-techniques.html">4.3</a>).</li>
+    </ul>
+    <div class="callout warn">
+      <div class="ct">⚠ The diagnostic question</div>
+      <p>Before trusting a result, ask: <em>is there any feature other than the intended one that separates my positives from my negatives?</em> Length, token counts, first/last symbol, or a sampler artifact will all be exploited first. If a constant or one-line heuristic scores well on your set, the set, not the model, is what you are measuring.</p>
+    </div>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(sample the length, then the string)</span></div>
+      <p>A robust recipe, used by Delétang et al. and adopted by Ruoss et al., is two-stage: first draw a length \(n\sim U(\{1,\dots,N\})\), then draw a uniform string of that length. This decouples the length distribution from the content distribution and makes per-length evaluation clean.</p>
+    </div>
+
+    <h2>The split is the hypothesis</h2>
+    <p>What you hold out defines what you are testing.</p>
+    <ul>
+      <li><strong>Length split (extrapolation).</strong> Train on lengths \(\le N\), test on lengths \(> N\). This is the length-generalization protocol behind Delétang, Zhou, Ruoss, Kazemnejad. Report accuracy <em>as a function of length</em>, not a single number.</li>
+      <li><strong>Systematic / compositional split.</strong> Train and test share primitives but recombine them in unseen ways (SCAN's "jump", COGS, PCFG). This is what Csordás et al. stress-test.</li>
+      <li><strong>i.i.d. split (sanity only).</strong> Same distribution train and test. High i.i.d. accuracy with low extrapolation accuracy is the classic signature of a memorized shortcut.</li>
+    </ul>
+
+    <h2>Generate a few examples</h2>
+    <p>Pick a task and a maximum training length. The sampler shows labeled examples and marks which would be train (length \(\le N\)) vs. held-out test (length \(> N\)).</p>
+    <div class="widget" id="samp">
+      <div class="wtitle">🎲 Synthetic-task sampler</div>
+      <div class="whelp">Recognition tasks show a label; transduction tasks show input &rarr; target. "test" rows are longer than the training cap.</div>
+      <div class="controls">
+        <select id="sampTask" aria-label="task">
+          <option value="parity">PARITY</option>
+          <option value="anbn">a^n b^n</option>
+          <option value="dyck1">Dyck-1</option>
+          <option value="copy">copy (transduction)</option>
+        </select>
+        <label style="font-size:.85rem">train cap N=<input id="sampN" type="number" value="6" min="2" max="12" style="width:54px"></label>
+        <button id="sampGo" class="primary">Sample 8</button>
+      </div>
+      <div id="sampOut"></div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Recognition vs. transduction and their metrics; the <a href="#atlas">atlas</a> of every task studied in Part II, grouped by tier with the chapters that use it; how each task becomes a labeled dataset and where it sits on the Chomsky/circuit rulers; why a sampler measures whatever shortcut is cheapest to fit, and the pitfalls that leak one (hard negatives, balance and the majority baseline, length leakage, coverage of the structural parameter, train/test contamination, tokenization); the "sample length then string" recipe; and how length vs. systematic vs. i.i.d. splits each encode a different hypothesis. Next: <a href="43-training-techniques.html">4.3</a>, the training techniques that flip these experiments from fail to pass.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var taskSel = document.getElementById("sampTask");
+      var nIn = document.getElementById("sampN");
+      var out = document.getElementById("sampOut");
+      var go = document.getElementById("sampGo");
+      function ri(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+      function rep(ch, k) { return new Array(k + 1).join(ch); }
+      function randBits(len) { var s = ""; for (var i = 0; i < len; i++) s += ri(0, 1); return s; }
+      function randBrackets(len) { var s = ""; for (var i = 0; i < len; i++) s += (ri(0, 1) ? "(" : ")"); return s; }
+      function balanced(s) { var d = 0; for (var i = 0; i < s.length; i++) { d += s[i] === "(" ? 1 : -1; if (d < 0) return false; } return d === 0; }
+      function sample() {
+        var task = taskSel.value, N = Math.max(2, Math.min(12, parseInt(nIn.value, 10) || 6));
+        var rows = [];
+        for (var i = 0; i < 8; i++) {
+          var isTest = i >= 5;                 // last few are longer-than-cap
+          var len = isTest ? ri(N + 1, N + 4) : ri(2, N);
+          var inp, label, target = null;
+          if (task === "parity") {
+            inp = randBits(len);
+            label = ((inp.match(/1/g) || []).length % 2 === 0) ? "accept (even)" : "reject (odd)";
+          } else if (task === "anbn") {
+            var n = Math.max(1, Math.floor(len / 2));
+            if (ri(0, 1)) { inp = rep("a", n) + rep("b", n); label = "accept"; }
+            else { var m = n + (ri(0, 1) ? 1 : -1); m = Math.max(0, m); inp = rep("a", n) + rep("b", m); label = "reject (near-miss)"; }
+            len = inp.length; isTest = len > N;
+          } else if (task === "dyck1") {
+            if (ri(0, 1)) { // build a balanced one
+              var half = Math.max(1, Math.floor(len / 2)); inp = rep("(", half) + rep(")", half); label = "accept";
+            } else { inp = randBrackets(len); label = balanced(inp) ? "accept" : "reject"; }
+            len = inp.length; isTest = len > N;
+          } else { // copy
+            inp = randBits(len); target = inp;
+          }
+          rows.push({ inp: inp, label: label, target: target, test: isTest, len: len });
+        }
+        var head = task === "copy"
+          ? "<tr><th style='text-align:left;padding:5px 9px'>split</th><th style='text-align:left;padding:5px 9px'>input &rarr; target</th><th style='padding:5px 9px'>len</th></tr>"
+          : "<tr><th style='text-align:left;padding:5px 9px'>split</th><th style='text-align:left;padding:5px 9px'>string</th><th style='text-align:left;padding:5px 9px'>label</th><th style='padding:5px 9px'>len</th></tr>";
+        var body = rows.map(function (r) {
+          var tag = "<span class='pill' style='" + (r.test ? "border-color:var(--accent);color:var(--accent)" : "") + "'>" + (r.test ? "test" : "train") + "</span>";
+          if (task === "copy") {
+            return "<tr><td style='padding:5px 9px'>" + tag + "</td><td style='padding:5px 9px;font-family:var(--mono);font-size:.82rem'>" + r.inp + " # &rarr; " + r.target + "</td><td style='padding:5px 9px;text-align:center;font-family:var(--mono)'>" + r.len + "</td></tr>";
+          }
+          var acc = r.label.indexOf("accept") === 0;
+          return "<tr><td style='padding:5px 9px'>" + tag + "</td>" +
+            "<td style='padding:5px 9px;font-family:var(--mono);font-size:.82rem'>" + (r.inp || "ε") + "</td>" +
+            "<td style='padding:5px 9px'><span class='verdict " + (acc ? "accept" : "reject") + "' style='padding:1px 8px;font-size:.8rem'>" + r.label + "</span></td>" +
+            "<td style='padding:5px 9px;text-align:center;font-family:var(--mono)'>" + r.len + "</td></tr>";
+        }).join("");
+        out.innerHTML = "<div class='table-wrap'><table class='data' style='font-size:.84rem'><thead>" + head + "</thead><tbody>" + body + "</tbody></table></div>";
+      }
+      go.onclick = sample; taskSel.onchange = sample; nIn.onchange = sample;
+      sample();
+    })();
+  </script>
+</body>
+</html>

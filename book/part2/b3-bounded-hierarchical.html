@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>B.3 Bounded hierarchical (Dyck) languages</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/b3-bounded-hierarchical";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread B</span>
+    <h1>B.3 Bounded hierarchical (Dyck) languages</h1>
+    <p class="lead">A.1 said transformers cannot do unbounded bracket matching. Yao, Peng, Papadimitriou &amp; Narasimhan ask the natural follow-up: what if the nesting depth is capped, as it effectively is in natural language? Then self-attention not only can recognize the language, it does so with a startlingly small construction, and trained models extrapolate to longer inputs.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2105.11115 · source slug <code>yao_bounded_hierarchical</code> · Yao, Peng, Papadimitriou &amp; Narasimhan, ACL 2021</div>
+      <p class="claim">Self-attention can process \(\mathrm{Dyck}_{k,D}\) (well-nested brackets of \(k\) types, nesting depth \(\le D\)): a hard-attention network with \(D{+}1\) layers and \(O(\log k)\) memory per token recognizes it, and a two-layer soft-attention network with \(O(\log k)\) memory generates it.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2105.11115" target="_blank" rel="noopener">arXiv 2105.11115</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/03a-context-free-languages.html">0.3.1 CFLs &amp; PDAs</a>
+        <a class="chip" href="../foundations/04-counter-and-dyck.html">0.4 Counter &amp; Dyck</a>
+        <a class="chip" href="a1-hahn-limitations.html">A.1 Hahn's limits</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>The Dyck languages are the beating heart of context-freeness: by the Chomsky-Schützenberger theorem, every context-free language is a homomorphic image of a Dyck language intersected with a regular one (<a href="../foundations/03a-context-free-languages.html">0.3.1</a>). Hahn (<a href="a1-hahn-limitations.html">A.1</a>) used this to argue that the inability of fixed-size attention to do \(\mathrm{Dyck}_k\) means it misses hierarchical structure in general. This chapter qualifies that pessimism: real language does not nest arbitrarily deep. Center-embedding past depth three or four becomes unreadable ("the rat the cat the dog chased bit died"). So the relevant object is not \(\mathrm{Dyck}_k\) but its <em>bounded-depth</em> fragment \(\mathrm{Dyck}_{k,D}\), and there the news is good.</p>
+
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(\(\mathrm{Dyck}_{k,D}\))</span></div>
+      <p>\(\mathrm{Dyck}_k\) is the set of well-balanced strings over \(k\) types of brackets. The <em>depth</em> of a position is the number of currently open brackets. \(\mathrm{Dyck}_{k,D}\subseteq\mathrm{Dyck}_k\) restricts to strings whose maximum depth never exceeds \(D\). The length may still grow without bound; only the nesting is capped.</p>
+      <p>For example, with two bracket types: <code>([])</code> is well-nested at depth 2, so it is in \(\mathrm{Dyck}_{2,2}\) but not \(\mathrm{Dyck}_{2,1}\); the crossed string <code>([)]</code> is in no \(\mathrm{Dyck}_2\) at all. A long but shallow string like <code>()()()()</code> stays at depth 1 and is in \(\mathrm{Dyck}_{2,1}\) however long it grows, whereas <code>(((())))</code> reaches depth 4 and needs \(D\ge 4\).</p>
+    </div>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>"Memory per token per layer" is the number of bits in each position's hidden representation, the precision knob from <a href="../foundations/06-circuit-complexity.html">0.6</a>. Two problem variants appear: <em>recognition</em> (classify a complete string as in / out, <a href="a1-hahn-limitations.html">A.1</a>'s setting) and <em>generation</em> (at each prefix, predict the legal next brackets, the language-modeling setting). Yao et al. give a construction for each, and run the <em>generation</em> variant in their experiments.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(what the trained network produces, and its loss)</span></div>
+      <p>The experiments train a plain autoregressive transformer as a <strong>language model</strong>. A decoder (an MLP followed by a softmax) sits on the final-layer vector \(x_{i,L}\) of each position and outputs a probability distribution over the <em>next</em> token \(w_{i+1}\): open any of the \(k\) bracket types, emit the one legal close bracket (whose type is forced by the current stack-top), or stop. This is the language model \(f_\theta(w_{i+1}\mid w_{1:i})\), defined following Hewitt et al. (2020).</p>
+      <ul>
+        <li><strong>Training loss.</strong> Standard next-token cross-entropy (the usual language-modeling negative log-likelihood) on \(\mathrm{Dyck}_{k,D}\) strings generated by random push / pop / stop decisions. Optimized with Adam (learning rate \(0.01\) or \(0.001\)), dropout off, a single attention head, with early stopping when the validation loss converges. The recognition variant instead puts a decoder that emits one in/out bit for the whole string.</li>
+        <li><strong>What is scored.</strong> Because opening a bracket and choosing <em>when</em> to close are partly free, the only fully determined decision is the <em>type</em> of each close bracket, fixed by the matching open bracket on the stack-top. So the reported metric (following Hewitt et al. 2020) is the accuracy of <strong>close-bracket prediction</strong>: the fraction of close positions where the model confidently (\(p>0.8\)) assigns the correct closing type. This is why the headline "99.9% / 94%" numbers are specifically about getting the matching closer right.</li>
+      </ul>
+    </div>
+
+    <h2>3 · The key idea: one layer peels one level of nesting</h2>
+    <p>The intuition is that matching brackets at bounded depth is a <em>shallow</em> problem. A close-bracket at depth \(d\) must match the most recent unmatched open-bracket, which is the nearest open-bracket also at depth \(d\). If a layer can compute each position's depth and then attend to the nearest earlier same-depth open-bracket, one pass resolves one structural relationship. With depth capped at \(D\), a constant number of such passes suffices.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Yao et al. 2021, constructions)</span></div>
+      <ul>
+        <li><strong>Recognition.</strong> A hard-attention transformer with \(D{+}1\) layers and \(O(\log k)\) memory per token per layer recognizes \(\mathrm{Dyck}_{k,D}\).</li>
+        <li><strong>Generation.</strong> A soft-attention transformer with only <em>two</em> layers and \(O(\log k)\) memory per token generates \(\mathrm{Dyck}_{k,D}\) (predicts the legal next symbols at every prefix).</li>
+      </ul>
+      <p>The \(O(\log k)\) memory is just enough to name which of the \(k\) bracket types is involved; the depth bound \(D\) is what keeps the layer count constant rather than growing with input length.</p>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(why this does not contradict A.1)</span></div>
+      <p>Hahn's barrier is about <em>unbounded</em> depth: as \(n\) grows, \(\mathrm{Dyck}_k\) forces arbitrarily deep counting, which a fixed network cannot track. Bounding the depth removes exactly that pressure. The two results fit together: hierarchy is hard for attention only insofar as it is <em>deep</em>; bounded hierarchy is easy.</p>
+    </div>
+    <p>There are <strong>two</strong> constructions because the paper solves the <strong>two different tasks</strong> from the setup above, and each gets its own, separately tailored network. They differ on three axes at once: the task they solve, whether they use hard or soft attention, and how many layers they need.</p>
+    <ul>
+      <li><strong>(a) Recognition: the \(D{+}1\)-layer hard-attention network.</strong> The goal is a single accept/reject verdict for the <em>whole</em> string, so the network must catch an error anywhere. It works by <em>peeling one level of nesting per layer</em>. At each layer every token looks at its nearest still-unmatched bracket on each side and updates a little state: <em>matched</em>, <em>error</em>, or <em>unmatched</em>. One layer resolves the innermost matched pairs, the next resolves the pairs that just became innermost, and so on. After \(D{+}1\) layers a string of depth \(\le D\) is fully resolved, and the final layer pools everything into one bit: accept iff nothing ever flagged an error and every bracket matched. This is why its depth <em>grows with the bound \(D\)</em>.</li>
+      <li><strong>(b) Generation: the two-layer soft-attention network.</strong> The goal is the language-model question: at each prefix, which tokens may legally come next? You do not need to re-verify the entire past, only to know the <em>stack-top</em>, the one open bracket you would have to close next. Layer 1 uses a near-uniform attention head to average an open/close signal and thereby compute each position's <em>depth</em>. Layer 2 uses a depth-matching head to point each position at the nearest earlier open bracket <em>at the same depth</em> (that is the stack-top), and the feed-forward layer reads off the legal next tokens: any opener if depth \(<D\), or the closer matching the stack-top's type, or end. That is <em>two layers regardless of \(D\)</em>.</li>
+    </ul>
+    <p>So the contrast the figure is drawing is the punchline: verifying a whole string the hard-attention way costs a layer per nesting level (\(D{+}1\) total), whereas predicting the next bracket only needs "compute depth, then match once", a constant <em>two</em> layers no matter how deep the nesting bound.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/b3-fig1.png" alt="Two transformer constructions: (a) D+1 hard-attention layers cancel innermost matched brackets for recognition; (b) two soft-attention layers compute depth then attend to the matching open bracket for generation.">
+      <figcaption><span class="figsrc">Figure 1 · Yao, Peng, Papadimitriou &amp; Narasimhan, ACL 2021 · <a href="https://arxiv.org/abs/2105.11115" target="_blank" rel="noopener">arXiv:2105.11115</a></span> The two constructions, one per task. <strong>(a) Recognition</strong> (hard attention, \(D{+}1\) layers): each layer lets the innermost matched brackets cancel, leaving shallower spans, so \(D{+}1\) layers clear depth \(D\) and the top layer emits one accept/reject bit. <strong>(b) Generation</strong> (soft attention, 2 layers): the first layer computes each token's depth; the second uses it to find the most recent unclosed bracket (the stack-top), enabling next-token prediction.</figcaption>
+    </figure>
+
+    <p>Empirically, Yao et al. train self-attention networks on \(\mathrm{Dyck}_{k,D}\) and find near-perfect generalization to inputs longer than any seen in training, and they confirm the predicted memory advantage of attention over recurrent models (an RNN must spend state to hold the stack; attention can recompute depth positionally).</p>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the experiments show)</span></div>
+      <p>The networks are trained on \(\mathrm{Dyck}_{k,D}\) and tested on strictly longer strings (for \(\mathrm{Dyck}_{8,10}\), trained on lengths up to 700, then tested on lengths 701 to 1400). Across every language tried (\(k\in\{2,8,32,128\}\), \(D\in\{3,5,10,15\}\)) a two-layer transformer reaches above \(99.9\%\) validation accuracy and above \(94\%\) test accuracy on the longer inputs. The catch is the position encoding: the scalar \(i/n\) scheme generalizes, while standard sinusoidal or learned encodings degrade past the training lengths. The memory advantage over recurrence is confirmed too: a one-layer LSTM drops below \(80\%\) in the hardest settings (\((k,D)\in\{(32,15),(128,10),(128,15)\}\)) under the same small memory budget (\(d_{\text{model}}\le 50\)).</p>
+    </div>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(does the trained model actually implement the construction?)</span></div>
+      <p>Yao et al. do not open up their own trained networks head by head; their mechanistic claim <em>is</em> the two-layer construction: layer 1 computes each token's depth, layer 2 attends from each position back to the nearest still-open bracket at the same depth (the stack-top), and the feed-forward layer reads the legal next tokens off that pair. What they offer empirically is a bridge to an earlier observation: their construction <em>explains</em> the finding of Ebrahimi et al. 2020 (see <a href="h7-emergent-stack.html">H.7</a>) that in a two-layer transformer trained on \(\mathrm{Dyck}_k\), the <strong>second layer's attention becomes almost hard, pointing each token at the stack-top open bracket</strong> (or the start token), exactly the depth-matching head they build by hand. The same theory predicts <em>why</em> this clean pattern shows up less and less reliably as depth grows: the depth-to-angle encoding the construction leans on is hard to learn and to extrapolate at large depth.</p>
+      <p>One honest caveat for anyone reading this as "trained transformers are stack machines inside": that mechanism is <em>sufficient and natural, but not unique</em>. Wen, Li, Liu &amp; Risteski (NeurIPS 2023) prove that a two-layer transformer is optimal on bounded Dyck iff its attention meets a weak <em>balance condition</em>, which is satisfied by many <strong>diverse, non-stack-like (even near-uniform) attention patterns</strong>, and they confirm by training that gradient descent does land on such varied solutions. So stack-top attention is one way a learned model can solve \(\mathrm{Dyck}_{k,D}\), not a law it must obey.</p>
+    </div>
+
+    <h3>See it: depth profile and the bound</h3>
+    <p>Type or generate a bracket string. The widget plots the running depth, marks matched pairs, and tests membership in \(\mathrm{Dyck}_{k,D}\) for your chosen \(D\). Notice that the number of layers Yao et al. need is just the peak of this curve plus one.</p>
+    <div class="widget" id="dy">
+      <div class="wtitle">⟨ ⟩ Bounded-depth Dyck checker</div>
+      <div class="whelp">Brackets: () [] {}. Depth must return to 0 and never exceed D to be in Dyck(k,D).</div>
+      <div class="controls">
+        <input id="dyIn" type="text" value="([]{()})[]" spellcheck="false"
+          style="font-family:var(--mono);padding:6px 8px;border-radius:7px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text);width:220px">
+        <label style="font-family:var(--sans);font-size:.85rem">D = <span id="dyDval">3</span>
+          <input id="dyD" type="range" min="1" max="6" value="3" style="vertical-align:middle"></label>
+        <button id="dyGen" class="primary">Random</button>
+      </div>
+      <div id="dyOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Unbounded Dyck is still out.</strong> The construction's layer count is \(D{+}1\); let \(D\) grow with \(n\) and you are back in Hahn's regime.</li>
+      <li><strong>"Can construct" is not "will learn".</strong> The paper backs the construction with experiments, but the existence of a small network does not guarantee gradient descent finds it on every distribution (the theme of <a href="a5-sensitive-functions.html">A.5</a> and <a href="f2-length-generalization.html">F.2</a>).</li>
+      <li><strong>It is about depth, not all of syntax.</strong> Bounded nesting captures center-embedding limits, not agreement, movement, or semantics. The claim is narrow and precise: bounded hierarchical <em>bracketing</em> is within reach.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The negative result it answers.</strong> <a href="a1-hahn-limitations.html">A.1</a> (unbounded Dyck and parity are impossible for fixed attention).</li>
+      <li><strong>The counting view.</strong> Depth is a counter; see <a href="../foundations/04-counter-and-dyck.html">0.4</a> and the counter-language story in <a href="b1-recognizing-fls.html">B.1</a>.</li>
+      <li><strong>Empirical generalization.</strong> Dyck tasks recur in the length-generalization studies of <a href="f1-chomsky-hierarchy.html">F.1</a> and <a href="f2-length-generalization.html">F.2</a>.</li>
+      <li><strong>The programming view.</strong> The "compute depth, attend to nearest same-depth opener" recipe is naturally written in RASP (<a href="b4-rasp.html">B.4</a>).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That bounding the nesting depth of Dyck turns an impossible task into an easy one: \(D{+}1\) hard-attention layers (or two soft-attention layers for generation) with \(O(\log k)\) memory suffice, because each layer peels off one level of nesting. The result reconciles Hahn's pessimism with practice (natural language nests shallowly) and shows attention's memory advantage over recurrence, while leaving unbounded depth and the learnability question open.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var OPEN = { "(": ")", "[": "]", "{": "}" }, CLOSE = { ")": "(", "]": "[", "}": "{" };
+      var inp = document.getElementById("dyIn"), out = document.getElementById("dyOut");
+      var Dslider = document.getElementById("dyD"), Dval = document.getElementById("dyDval");
+      function analyze(s, D) {
+        var depth = 0, peak = 0, stack = [], ok = true, reason = "", profile = [], colors = [];
+        for (var i = 0; i < s.length; i++) {
+          var c = s[i];
+          if (OPEN[c]) { stack.push(c); depth++; peak = Math.max(peak, depth); colors.push(depth); }
+          else if (CLOSE[c]) {
+            if (!stack.length || stack[stack.length - 1] !== CLOSE[c]) { ok = false; reason = "mismatch at position " + (i + 1); }
+            colors.push(depth); depth--; if (stack.length) stack.pop();
+            if (depth < 0) { ok = false; reason = "unbalanced close at position " + (i + 1); depth = 0; }
+          } else { ok = false; reason = "illegal symbol '" + c + "'"; colors.push(0); }
+          profile.push(Math.max(depth, 0));
+        }
+        if (stack.length) { ok = false; reason = "unclosed brackets"; }
+        return { ok: ok, reason: reason, peak: peak, profile: profile, colors: colors, balanced: depth === 0 && !stack.length };
+      }
+      function render() {
+        var s = inp.value.replace(/\s+/g, ""), D = +Dslider.value;
+        Dval.textContent = D;
+        var a = analyze(s, D);
+        var inLang = a.ok && a.peak <= D;
+        var palette = ["#94a3b8", "var(--accent)", "var(--accent-2)", "#10b981", "#f59e0b", "#d946ef", "#ef4444"];
+        var bars = s.split("").map(function (c, i) {
+          var d = a.profile[i], col = palette[Math.min(a.colors[i], palette.length - 1)];
+          var h = 12 + d * 16;
+          return "<div style='display:flex;flex-direction:column;align-items:center;gap:3px'>" +
+            "<div style='width:18px;height:" + (12 + 6 * 16) + "px;display:flex;align-items:flex-end'>" +
+            "<div style='width:100%;height:" + h + "px;background:" + col + ";border-radius:3px 3px 0 0' title='depth " + d + "'></div></div>" +
+            "<div style='font-family:var(--mono);font-size:.8rem'>" + c + "</div></div>";
+        }).join("");
+        var dline = (D * 16 + 12);
+        out.innerHTML =
+          "<div style='position:relative;display:flex;gap:4px;align-items:flex-end;padding:6px 0;border-bottom:1px dashed var(--border)'>" + bars +
+            "<div style='position:absolute;left:0;right:0;bottom:" + (dline + 22) + "px;border-top:2px dashed #ef4444;opacity:.55'></div>" +
+          "</div>" +
+          "<div style='font-family:var(--sans);font-size:.82rem;margin-top:10px'>" +
+            "peak depth = <strong>" + a.peak + "</strong> · bound D = <strong>" + D + "</strong> · red line marks the depth cap<br>" +
+            "<span style='display:inline-block;margin-top:6px;padding:4px 10px;border-radius:6px;font-weight:700;color:#fff;background:" +
+            (inLang ? "var(--accent)" : "#ef4444") + "'>" +
+            (inLang ? "∈ Dyck(k, " + D + ")" : "∉ Dyck(k, " + D + ")") + "</span> " +
+            "<span style='color:var(--muted)'>" +
+            (inLang ? "needs " + (a.peak + 1) + " layers in Yao et al.'s construction" :
+              (!a.ok ? a.reason : "well-formed but peak depth " + a.peak + " &gt; D")) + "</span></div>";
+      }
+      function randDyck(maxD) {
+        var types = ["()", "[]", "{}"], s = "", depth = 0, open = [];
+        var steps = 8 + Math.floor(Math.random() * 8);
+        for (var i = 0; i < steps; i++) {
+          var canOpen = depth < maxD, canClose = depth > 0;
+          if (canOpen && (!canClose || Math.random() < 0.55)) { var t = types[Math.floor(Math.random() * 3)]; s += t[0]; open.push(t[1]); depth++; }
+          else if (canClose) { s += open.pop(); depth--; }
+        }
+        while (open.length) s += open.pop();
+        return s;
+      }
+      inp.oninput = render; Dslider.oninput = render;
+      document.getElementById("dyGen").onclick = function () { inp.value = randDyck(+Dslider.value); render(); };
+      render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>0.3.3 Recursively enumerable languages &amp; Turing machines</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "foundations/03c-recursively-enumerable";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part 0 · Foundations</span>
+    <h1>0.3.3 Recursively enumerable languages &amp; Turing machines</h1>
+    <p class="lead">The top rung. Take the bounded tape of the previous rung and remove the bound: the machine may now use as much memory as it likes. That machine is the <span class="term" data-term="Turing machine">Turing machine</span>, the standard model of "anything computable." The languages it can <em>accept</em> are the <span class="term" data-term="recursively enumerable">recursively enumerable</span> (RE) languages, and the gap between merely <em>accepting</em> and actually <em>deciding</em> is exactly where undecidability lives.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="03-chomsky-hierarchy.html">0.3 Grammars &amp; the hierarchy</a>
+        <a class="chip" href="03b-context-sensitive-languages.html">0.3.2 Context-sensitive languages</a>
+      </div>
+      <p style="margin:.6em 0 0">Hover (or tab to and focus) any <span class="term" data-tip="Like this. Underlined terms reveal a short definition on hover or keyboard focus.">underlined term</span> on this page for a one-line reminder of what it means.</p>
+    </div>
+
+    <h2>From a bounded tape to an unbounded one</h2>
+    <p>Recall the climb so far. A <span class="term" data-term="finite automaton">finite automaton</span> has no writable memory. A <span class="term" data-term="PDA">pushdown automaton</span> adds a single <span class="term" data-term="stack">stack</span>. A <span class="term" data-term="LBA">linear-bounded automaton</span> (LBA) gets a read/write <span class="term" data-term="tape">tape</span>, but only as many cells as the input occupies. Each rung loosened the memory restriction.</p>
+    <p>The last loosening is to drop the bound entirely. Give the machine a tape that is unbounded in both directions, free to grow as a computation needs, and you have the most powerful automaton in the <span class="term" data-term="Chomsky hierarchy">Chomsky hierarchy</span> (HMU §8.2, "The Turing Machine"; Delétang et al., Table 1, memory column).</p>
+
+    <h2>What a Turing machine is</h2>
+    <p>A <span class="term" data-term="Turing machine">Turing machine</span> (TM) has three parts:</p>
+    <ul>
+      <li>a <strong>finite control</strong>, a finite set of internal states, exactly like the "brain" of a DFA;</li>
+      <li>an unbounded <span class="term" data-term="tape">tape</span> of cells, each holding one symbol (input symbols, or a special blank);</li>
+      <li>a <strong>head</strong> that sits over one cell and can both read and write it.</li>
+    </ul>
+    <p>One step works like this: the machine looks at its current state and the symbol under the head, then it (1) writes a symbol into that cell, (2) moves the head one cell left or right, and (3) switches to a new state (HMU §8.2). That is the entire repertoire. Everything a laptop, a phone, or a supercomputer can compute can also be computed by some Turing machine following only those three moves.</p>
+
+    <div class="callout">
+      <div class="ct">A tiny worked run: checking \(0^n1^n\)</div>
+      <p>HMU's introductory example (§8.2) recognizes strings of the form \(0^n1^n\). The idea is a "cross-off" loop: from the left end, replace the first remaining <code>0</code> with a marker <code>X</code>, walk right to the first remaining <code>1</code> and replace it with <code>Y</code>, then walk back and repeat. On input <code>0011</code>:</p>
+      <pre class="mono-block">tape:  0 0 1 1        cross leftmost 0  → X 0 1 1
+       X 0 1 1        scan right to 1   → X 0 Y 1
+       X 0 Y 1        back to leftmost 0→ X X Y 1
+       X X Y 1        scan right to 1   → X X Y Y
+       X X Y Y        no 0 left, no 1 left → ACCEPT</pre>
+      <p>If at any point a <code>0</code> has no matching <code>1</code> (or vice versa) the machine rejects. The unbounded tape is what lets the same finite control handle any \(n\), no matter how large.</p>
+    </div>
+
+    <h2>Accept, reject, or loop forever</h2>
+    <p>Here is the subtlety that makes this rung different from every rung below it. The <strong>language of a TM</strong> is the set of inputs on which it eventually halts in an accepting state. On any other input the machine may halt and reject, <em>or it may run forever and never halt at all</em> (HMU §8.2, "The Language of a Turing Machine" and "Turing Machines and Halting"). An LBA could never do this last thing: with a bounded tape it has finitely many configurations and is guaranteed to stop. A TM has no such guarantee.</p>
+    <p>So "the TM accepts \(w\)" and "the TM tells you whether \(w\) is in the language" are <em>not</em> the same promise. That gap is the whole story of this page. At the grammar end, these languages correspond to <strong>unrestricted</strong> productions \(\gamma \to \alpha\) with no constraint on the left-hand side (Delétang et al., Table 1).</p>
+
+    <h2>Recursive vs. recursively enumerable</h2>
+    <p>The accept/halt gap gives two different language classes (HMU §9.2, "An Undecidable Problem That Is RE"). A helpful way to read the two rows below: a <em>decider</em> is like a referee who always blows the whistle one way or the other; a <em>recognizer</em> is like a friend who shouts "yes!" the moment they spot a match but might keep searching forever when the answer is no.</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Class</th><th>Promise of its machine</th><th>On a member \(w\)</th><th>On a non-member \(w\)</th></tr></thead>
+        <tbody>
+          <tr><td><span class="term" data-term="recursive">recursive</span> (<span class="term" data-term="decidable">decidable</span>)</td><td>always halts</td><td>halts, says <strong>yes</strong></td><td>halts, says <strong>no</strong></td></tr>
+          <tr><td><span class="term" data-term="recursively enumerable">recursively enumerable</span> (<span class="term" data-term="semi-decidable">semi-decidable</span>)</td><td>accepts its members</td><td>halts, says <strong>yes</strong></td><td>says no <em>or never halts</em></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Every recursive language is RE (a machine that always halts certainly accepts its members), but the converse fails. Two landmark results from HMU Chapter 9 pin down the boundary:</p>
+    <ul>
+      <li>The <strong>diagonalization language</strong> \(L_d\) is <em>not even RE</em> (HMU §9.1): no TM accepts exactly it. It is built by a <span class="term" data-term="diagonalization">diagonalization</span> argument, deliberately disagreeing with the \(i\)-th machine on the \(i\)-th input, so it cannot equal any machine's language.</li>
+      <li>The <strong>universal language</strong> \(L_u = \{(M,w) \mid M \text{ accepts } w\}\) is <em>RE but <span class="term" data-term="undecidable">undecidable</span></em> (HMU §9.2). A universal TM can simulate \(M\) on \(w\) and accept if the simulation accepts, so \(L_u\) is RE; but no TM decides it. This is the <span class="term" data-term="halting problem">halting problem</span> in disguise.</li>
+    </ul>
+
+    <p>What exactly separates "decidable" from "merely semi-decidable"? The cleanest answer is about <em>complements</em>: deciding a language means recognizing both it and its complement.</p>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(recursive = RE on both sides; HMU §9.2, Thm 9.4)</span></div>
+      <p>A language \(L\) is <span class="term" data-term="recursive">recursive</span> if and only if <strong>both</strong> \(L\) and its complement \(\overline{L} = \Sigma^{*}\setminus L\) are <span class="term" data-term="recursively enumerable">recursively enumerable</span>.</p>
+    </div>
+
+    <details class="proof">
+      <summary>Show the proof (swap accept/reject; run two recognizers in parallel)</summary>
+      <div class="proof-body">
+        <p>(\(\Rightarrow\)) Suppose \(L\) is recursive, so some TM \(M\) always halts and answers membership in \(L\). Then \(M\) in particular accepts \(L\), so \(L\) is RE. Swapping \(M\)'s accept and reject outcomes yields a machine that always halts and decides \(\overline{L}\); it accepts \(\overline{L}\), so \(\overline{L}\) is RE too.</p>
+        <p>(\(\Leftarrow\)) Suppose \(M_1\) accepts \(L\) and \(M_2\) accepts \(\overline{L}\) (each may run forever on strings outside the language it recognizes). Build a decider \(M\) that, on input \(w\), simulates \(M_1\) and \(M_2\) <strong>in parallel</strong> by <em>dovetailing</em>: do one step of \(M_1\), then one step of \(M_2\), then the next step of each, and so on. Every string \(w\) lies in exactly one of \(L\) or \(\overline{L}\), so exactly one of \(M_1, M_2\) eventually accepts \(w\) after finitely many steps. The moment \(M_1\) accepts, \(M\) halts and accepts; the moment \(M_2\) accepts, \(M\) halts and rejects. Thus \(M\) halts on every input and decides \(L\), so \(L\) is recursive. <span class="qed">∎</span></p>
+      </div>
+    </details>
+
+    <p>This single theorem explains the shape of the whole picture. \(L_u\) is RE but not recursive, so by the theorem its complement \(\overline{L_u}\) cannot be RE, otherwise \(L_u\) would be recursive. That is exactly why \(L_d\) (essentially \(\overline{L_u}\)) sits <em>outside</em> RE altogether.</p>
+
+    <div class="callout">
+      <div class="ct">★ The canonical RE-but-undecidable language</div>
+      <p>Delétang et al. give the top-of-hierarchy example \(D = \{w \mid w \text{ describes a terminating Turing machine}\}\) (§3), i.e. the halting set. You can confirm membership by simulating and watching it halt, but no single algorithm decides non-membership for every input, that would require knowing in advance that a machine runs forever.</p>
+    </div>
+
+    <h2>Picturing the nesting</h2>
+    <div class="svg-wrap" style="margin:1.2em 0">
+      <svg viewBox="0 0 560 250" width="100%" style="max-width:560px;display:block;margin:0 auto" role="img" aria-label="Nested classes: recursive inside recursively enumerable inside all languages, with L_d outside RE">
+        <rect x="12" y="12" width="536" height="226" rx="16" fill="none" stroke="var(--border)" stroke-width="2"/>
+        <text x="28" y="36" font-family="var(--mono)" font-size="13" fill="var(--text-soft)">all languages</text>
+        <text x="28" y="54" font-family="var(--mono)" font-size="10.5" fill="var(--muted)">this outer region contains L<tspan dy="2" font-size="8">d</tspan><tspan dy="-2"> (not even RE)</tspan></text>
+        <rect x="80" y="72" width="400" height="140" rx="14" fill="none" stroke="var(--accent-2)" stroke-width="2"/>
+        <text x="96" y="96" font-family="var(--mono)" font-size="13" fill="var(--accent-2)">recursively enumerable</text>
+        <text x="96" y="114" font-family="var(--mono)" font-size="10.5" fill="var(--text-soft)">semi-decidable: TM accepts, may loop; incl. L<tspan dy="2" font-size="8">u</tspan></text>
+        <rect x="156" y="134" width="248" height="62" rx="12" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/>
+        <text x="280" y="160" text-anchor="middle" font-family="var(--mono)" font-size="13" fill="var(--accent)">recursive</text>
+        <text x="280" y="180" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--text-soft)">decidable: TM always halts</text>
+      </svg>
+    </div>
+    <p>The <span class="term" data-term="context-sensitive">context-sensitive</span> languages of §0.3.2 are all recursive (an <span class="term" data-term="LBA">LBA</span> always halts), so they sit safely inside the inner ring; RE strictly extends beyond it, and \(L_d\) sits outside RE altogether.</p>
+
+    <h2>Where this lands for neural networks</h2>
+    <ul>
+      <li><strong>"Turing-complete" claims need fine print.</strong> RNNs and Transformers have been shown <span class="term" data-term="Turing-complete">Turing-complete</span> in theory (Siegelmann &amp; Sontag; Pérez et al.), but Delétang et al. caution these results "are impractical as they rely on an unbounded number of recurrent steps and on arbitrary numerical precision" (§2). A fixed-size forward pass is far weaker.</li>
+      <li><strong>Serial steps buy real power.</strong> Merrill &amp; Sabharwal (2024) show that letting a transformer emit intermediate tokens, a <span class="term" data-term="chain of thought">chain of thought</span>, adds genuine serial computation: with enough decoding steps the model's expressive power climbs out of the fixed-depth circuit classes toward Turing-machine-like computation (see <a href="../part2/d3-chain-of-thought.html">D.3</a>). This is the practical echo of the "unbounded steps" the theory above relied on.</li>
+    </ul>
+
+    <div class="callout tip">
+      <div class="ct">Connecting the rungs</div>
+      <p>The §0.5 chapter on <a href="05-turing-machines.html">Turing machines &amp; computability</a> develops the TM model and programming techniques in more depth; this page focused on the <em>language class</em> (RE) and the recursive/RE boundary that the rest of the book leans on.</p>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>The TM = finite control + unbounded read/write tape, and its one step is read, write, move, change state; that a TM may accept, reject, <em>or loop forever</em>, so "accepts" ≠ "decides"; the recursive (decidable) ⊊ RE (semi-decidable) ⊊ all-languages nesting, with \(L_d\) outside RE; the halting problem \(L_u\) as the canonical RE-but-undecidable language; and why neural "Turing-completeness" needs unbounded steps and precision, partially recovered in practice by chain-of-thought.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+</body>
+</html>

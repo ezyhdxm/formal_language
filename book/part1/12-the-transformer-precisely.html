@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1.2 The Transformer, precisely</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part1/12-the-transformer-precisely";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part I · The learners</span>
+    <h1>1.2 The Transformer, precisely</h1>
+    <p class="lead">An RNN moves information through time with recurrence. A transformer has none: every position is processed in parallel, and the <em>only</em> place information crosses between positions is attention. That single architectural fact, fixed depth and parallel mixing, is what pins transformers near the constant-depth circuit classes of <a href="../foundations/06-circuit-complexity.html">0.6</a>.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites &amp; where this sits</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuit complexity</a>
+        <a class="chip" href="../foundations/07-logic-descriptive-complexity.html">0.7 RASP / C-RASP</a>
+        <a class="chip" href="11-rnn-lstm-as-machines.html">1.1 RNNs &amp; LSTMs</a>
+      </div>
+      <p style="margin:.6em 0 0">We define the forward pass as a computational model and name the assumptions (attention type, precision, position) that every theorem in Part II depends on.</p>
+    </div>
+
+    <h2>The forward pass, precisely</h2>
+    <p>A transformer turns a string into vectors, then refines them through \(L\) identical layers. Write \(X \in \mathbb{R}^{n\times d}\) for the stack of token embeddings plus a positional signal.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(self-attention)</span></div>
+      <p>One head maps queries, keys, values \(Q = XW_Q,\; K = XW_K,\; V = XW_V\) to</p>
+      <p style="text-align:center">\[ \operatorname{Attn}(X) \;=\; \operatorname{softmax}\!\Big(\tfrac{QK^{\top}}{\sqrt{d_k}} + M\Big)\,V, \]</p>
+      <p>where row \(i\) of the softmax is a probability distribution over positions \(j\): the attention weights. \(M\) is an optional mask (\(M_{ij} = -\infty\) for \(j>i\) in a causal/decoder model). A layer runs \(H\) heads in parallel, concatenates, then applies a position-wise MLP, each wrapped in a residual connection and layer-norm.</p>
+    </div>
+    <p>Read attention as a <strong>soft lookup</strong>: each position \(i\) builds a query, compares it to every key, and retrieves a weighted average of the values. When the weights concentrate on one position it is a hard lookup; when they spread out it is an average. Both readings matter below.</p>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the depth is constant in the input length)</span></div>
+      <p>The number of layers \(L\) and heads \(H\) are fixed; they do not grow with \(n\). So a forward pass is a fixed-depth, highly parallel computation over the \(n\) positions, the textbook profile of a constant-depth circuit family (<a href="../foundations/06-circuit-complexity.html">0.6</a>). This is the deep reason transformers sit in the \(\mathsf{AC}^0\)-to-\(\mathsf{TC}^0\) band, and why inherently sequential problems are hard for them within one pass.</p>
+    </div>
+
+    <h2>Explore an attention pattern</h2>
+    <p>Attention is the whole game, so it helps to see it. Pick a head behavior and watch the weight each query position (row) places on each key position (column). These three rules are exactly the building blocks of a RASP <code>select</code> (<a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>).</p>
+    <div class="widget" id="attn">
+      <div class="wtitle">🔥 Attention heatmap (one head, causal)</div>
+      <div class="whelp">Darker = more weight. Rows are queries, columns are keys; the upper triangle is masked out (causal).</div>
+      <div class="controls">
+        <input id="attnIn" type="text" value="abbab" size="18" aria-label="string">
+        <select id="attnRule" aria-label="head behavior">
+          <option value="prev">attend to previous token</option>
+          <option value="same">attend to same symbol</option>
+          <option value="first">attend to first token</option>
+          <option value="uniform">attend uniformly (average)</option>
+        </select>
+      </div>
+      <div id="attnOut" class="svg-wrap"></div>
+    </div>
+
+    <h2>The assumptions that change every theorem</h2>
+    <p>"Can a transformer do X?" has no answer until four knobs are fixed. The Part II papers differ mostly in how they set them.</p>
+
+    <h3>Attention type</h3>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Variant</th><th>Weights</th><th>Power</th></tr></thead>
+        <tbody>
+          <tr><td>soft</td><td>full softmax</td><td>realistic; with log precision \(\subseteq \mathsf{TC}^0\)</td></tr>
+          <tr><td>average-hard (saturated)</td><td>uniform over the arg-max set</td><td>\(\subseteq \mathsf{TC}^0\) (Merrill et al.)</td></tr>
+          <tr><td>unique-hard</td><td>all weight on one position</td><td>weaker: \(\subseteq \mathsf{AC}^0\) (Hao et al.)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Numeric precision</h3>
+    <p>With \(O(\log n)\)-bit numbers (so a position index or a count of \(n\) items fits), soft attention can sum and average, which is why transformers get threshold/counting power and land in \(\mathsf{TC}^0\). With fixed precision they are weaker; with infinite precision the bounds break and stop modeling real models. Log precision is the standard, realistic choice.</p>
+
+    <h3>Positional information</h3>
+    <p>Self-attention is permutation-invariant: \(\operatorname{Attn}\) treats its input as a <em>set</em>, so with no positional signal "dog bites man" and "man bites dog" are identical. Position must be injected, and the scheme you pick barely changes raw expressivity but dominates <em>length generalization</em>, whether a model trained on length \(\le n\) still works at \(2n\). The main families:</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Scheme</th><th>How position enters</th><th>Length-generalization behavior</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Absolute (APE)</strong></td><td>add a vector \(p_i\) to embedding \(x_i\); either learned, or the sinusoidal \(p_{i,2k}=\sin(i/10000^{2k/d})\), \(p_{i,2k+1}=\cos(\cdot)\)</td><td>weak: positions beyond training are unseen (learned) or out of phase (sinusoidal)</td></tr>
+          <tr><td><strong>Relative (T5)</strong></td><td>add a bias \(b_{i-j}\) to the score \(q_i\!\cdot\!k_j\), depending only on the offset \(i-j\)</td><td>better: offsets recur at every length</td></tr>
+          <tr><td><strong>Rotary (RoPE)</strong></td><td>rotate \(q_i,k_j\) by angle \(\propto i\); then \(q_i\!\cdot\!k_j\) depends on \(i-j\) by construction</td><td>good in-band, degrades once offsets exceed training</td></tr>
+          <tr><td><strong>ALiBi</strong></td><td>subtract a linear penalty \(m\,(i-j)\) from the score, a fixed recency bias</td><td>strong extrapolation on many tasks</td></tr>
+          <tr><td><strong>NoPE</strong></td><td>no signal at all; a <em>causal</em> decoder still breaks symmetry, because masking lets a position count its predecessors</td><td>often generalizes best on formal-language tasks</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(absolute vs. relative, and why NoPE is not zero information)</span></div>
+      <p>Relative, rotary and ALiBi all make the attention <em>score</em> a function of the offset \(i-j\) rather than the raw indices, which is why they survive a change of length: the quantity the model keys on is the same at position \(1000\) as at position \(10\). A learned absolute table has no entry for an offset it never saw. NoPE looks like it throws position away, yet a causal mask alone is enough to recover order, position \(i\) attends only to \(\{1,\dots,i\}\), so a uniform head reads off \(i\) as a prefix count (the <code>#</code> operator of <a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>). This is why decoder-only NoPE models are surprisingly capable on the formal-language benchmarks of Part II.</p>
+    </div>
+    <p>The expressivity theorems of Part II mostly hold regardless of scheme; the empirical length-generalization consequences, including <em>randomized</em> positional encodings as a fix, are dissected in <a href="../part4/43-training-techniques.html">4.3</a>.</p>
+
+    <h3>Encoder vs. decoder (the causal mask)</h3>
+    <p>A decoder masks the future (\(j \le i\)), so position \(i\) only sees the prefix. A causal head with uniform weights computes a <em>prefix average</em>, which times the prefix length is a <em>prefix count</em>: this is precisely the <code>#</code> operator of C-RASP (<a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>). The mask is why decoder transformers are naturally described by counting over prefixes.</p>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(attention vs. recurrence, in one line)</span></div>
+      <p>An RNN pays \(O(n)\) sequential steps but \(O(1)\) memory chain depth per step; a transformer pays \(O(1)\) sequential depth but \(O(n^2)\) all-pairs communication per layer. The recurrence makes RNNs better at long sequential dependencies; the parallelism makes transformers fast to train but caps them at constant depth.</p>
+    </div>
+
+    <div class="callout tip">
+      <div class="ct">Scorecard: counting, modular counting, and stacks</div>
+      <ul>
+        <li><strong>Counting (cardinality).</strong> Yes, within limits. A causal uniform head reads a prefix count, and attention fakes a counter as a sum (a sum is an unnormalized average), so Dyck-1 and Shuffle-Dyck are learnable (<a href="../part2/b1-recognizing-fls.html">B.1</a>). But it is capped by <em>width</em>, exact counting needs embedding dimension at least the vocabulary size (the \(d\) vs \(m\) phase transition, <a href="../part2/f6-counting.html">F.6</a>), and by constant depth, so unbounded counting does not length-generalize.</li>
+        <li><strong>Modular counting (parity).</strong> The notorious failure, but the cause is <em>sensitivity</em>, not tallying: parity flips on any single bit, and the attention loss landscape is biased toward low-sensitivity functions (<a href="../part2/a1-hahn-limitations.html">A.1</a>, <a href="../part2/a5-sensitive-functions.html">A.5</a>). Plain transformers miss parity (about 52%, chance, in Delétang et al., <a href="../part2/f1-chomsky-hierarchy.html">F.1</a>) unless given a periodic positional encoding (<a href="../part2/b1-recognizing-fls.html">B.1</a>) or chain-of-thought (<a href="../part2/d3-chain-of-thought.html">D.3</a>); a construction exists but with vanishing confidence (<a href="../part2/b2-overcoming-limitation.html">B.2</a>).</li>
+        <li><strong>Stacks / nesting.</strong> No recurrence and no stack, yet bounded-depth Dyck is reachable with \(O(\log)\) layers (<a href="../part2/b3-bounded-hierarchical.html">B.3</a>), and trained models grow stack-like structure: attention that pops to the last unmatched opener, and a probeable per-token stack depth (<a href="../part2/h7-emergent-stack.html">H.7</a>). True unbounded Dyck-2 fails asymptotically (<a href="../part2/a1-hahn-limitations.html">A.1</a>), and <a href="../part2/h6-dyck-interpretability.html">H.6</a> warns the stack-looking attention is not necessarily the algorithm.</li>
+      </ul>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>The transformer forward pass (attention as a masked, scaled soft lookup, then a position-wise MLP, in residual blocks); why fixed depth + parallel mixing places it near constant-depth circuits; the four assumptions that decide every expressivity claim (attention type, precision, positional encoding, causal mask); and how a causal uniform head is literally a prefix count. Next: <a href="13-state-space-models.html">1.3</a>, recurrence that is engineered to be parallel.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var input = document.getElementById("attnIn"), ruleSel = document.getElementById("attnRule"), out = document.getElementById("attnOut");
+      function weights(s, rule) {
+        var n = s.length, W = [];
+        for (var i = 0; i < n; i++) {
+          var score = [], maxs = -Infinity;
+          for (var j = 0; j < n; j++) {
+            var v;
+            if (j > i) { score.push(-Infinity); continue; }      // causal mask
+            if (rule === "prev") v = (j === i - 1) ? 4 : (j === i ? 0.2 : 0);
+            else if (rule === "same") v = (s[j] === s[i]) ? 3 : 0;
+            else if (rule === "first") v = (j === 0) ? 4 : 0;
+            else v = 1;                                           // uniform
+            score.push(v); if (v > maxs) maxs = v;
+          }
+          var ex = score.map(function (v) { return v === -Infinity ? 0 : Math.exp(v - maxs); });
+          var z = ex.reduce(function (a, b) { return a + b; }, 0) || 1;
+          W.push(ex.map(function (v) { return v / z; }));
+        }
+        return W;
+      }
+      function render() {
+        var s = (input.value || "").replace(/\s/g, "").slice(0, 12) || "ab";
+        var W = weights(s, ruleSel.value), n = s.length;
+        var cell = 30, pad = 22, size = n * cell;
+        var svg = "<svg viewBox='0 0 " + (size + pad + 12) + " " + (size + pad + 12) + "' width='" + (size + pad + 12) + "'>";
+        for (var j = 0; j < n; j++) svg += "<text x='" + (pad + j * cell + cell / 2) + "' y='14' font-size='12' text-anchor='middle' fill='var(--muted)' font-family='monospace'>" + s[j] + "</text>";
+        for (var i = 0; i < n; i++) {
+          svg += "<text x='10' y='" + (pad + i * cell + cell / 2 + 4) + "' font-size='12' text-anchor='middle' fill='var(--muted)' font-family='monospace'>" + s[i] + "</text>";
+          for (var j2 = 0; j2 < n; j2++) {
+            var w = W[i][j2], x = pad + j2 * cell, y = pad + i * cell;
+            var masked = j2 > i;
+            var fill = masked ? "var(--code-bg)" : "rgba(124,58,237," + (0.08 + 0.92 * w).toFixed(3) + ")";
+            svg += "<rect x='" + x + "' y='" + y + "' width='" + (cell - 2) + "' height='" + (cell - 2) + "' rx='4' fill='" + fill + "' stroke='var(--border)'/>";
+            if (!masked && w > 0.04) svg += "<text x='" + (x + cell / 2 - 1) + "' y='" + (y + cell / 2 + 3) + "' font-size='9' text-anchor='middle' fill='" + (w > 0.5 ? "#fff" : "var(--text-soft)") + "'>" + Math.round(w * 100) + "</text>";
+          }
+        }
+        svg += "</svg>";
+        out.innerHTML = svg + "<p class='note' style='margin:.4em 0 0'>numbers are attention weight in % (row sums to 100)</p>";
+      }
+      input.oninput = render; ruleSel.onchange = render; render();
+    })();
+  </script>
+</body>
+</html>

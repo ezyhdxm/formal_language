@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>0.3 Grammars &amp; the Chomsky hierarchy</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "foundations/03-chomsky-hierarchy";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part 0 · Foundations</span>
+    <h1>0.3 Grammars &amp; the Chomsky hierarchy</h1>
+    <p class="lead">In <a href="02-regular-languages-and-automata.html">§0.2</a> we <em>recognized</em> languages with a machine. Here we take the dual view, <em>generating</em> them with a grammar, and assemble the four kinds of grammar into the single ladder that the rest of this book uses as its measuring stick: the <strong>Chomsky hierarchy</strong>.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="01-what-is-a-formal-language.html">0.1 Strings &amp; languages</a>
+        <a class="chip" href="02-regular-languages-and-automata.html">0.2 Automata</a>
+      </div>
+    </div>
+
+    <h2>Generating languages: grammars</h2>
+    <p>A <strong>grammar</strong> is a set of rewrite rules that <em>produces</em> strings. Formally it is a 4-tuple \(G = (V, \Sigma, P, S)\):</p>
+    <ul>
+      <li>\(V\): a finite set of <strong>nonterminals</strong> (variables, written in capitals), placeholders that still need to be expanded.</li>
+      <li>\(\Sigma\): the <strong>terminals</strong>, the actual alphabet symbols that appear in finished strings (disjoint from \(V\)).</li>
+      <li>\(P\): a finite set of <strong>productions</strong> (rewrite rules) of the form \(\alpha \to \beta\), meaning "wherever you see \(\alpha\), you may replace it with \(\beta\)".</li>
+      <li>\(S \in V\): the <strong>start symbol</strong>.</li>
+    </ul>
+    <p>To generate a string you begin with \(S\) and repeatedly apply productions until only terminals remain. Each step is written with a double arrow \(\Rightarrow\); the whole sequence is a <strong>derivation</strong>. The language \(L(G)\) is the set of all terminal strings derivable from \(S\).</p>
+
+    <div class="callout">
+      <div class="ct">★ A grammar for \(\{a^n b^n\}\)</div>
+      <p>Two rules suffice: \(\;S \to a\,S\,b \;\mid\; \varepsilon\). The \(\mid\) just lists alternative right-hand sides. Reading it aloud: "an \(S\) is either an \(a\), then another \(S\), then a \(b\); or nothing." Every expansion of the recursive rule adds one \(a\) on the left and one \(b\) on the right, so the counts always match, exactly the counting that a finite automaton <em>could not</em> do in §0.2.</p>
+    </div>
+
+    <h2>Try it: derive a string</h2>
+    <p>Apply the rules of \(S \to aSb \mid \varepsilon\) yourself. The leftmost nonterminal is highlighted; expand it with the recursive rule, or finish by sending it to \(\varepsilon\).</p>
+
+    <div class="widget" id="deriv">
+      <div class="wtitle">🌱 Grammar derivation, \(S \to aSb \mid \varepsilon\)</div>
+      <div class="whelp">Each click rewrites the leftmost <code>S</code>. Choose <em>S → aSb</em> to grow, or <em>S → ε</em> to terminate.</div>
+      <div class="controls">
+        <button id="dGrow" class="primary">Apply S → aSb</button>
+        <button id="dEnd">Apply S → ε (finish)</button>
+        <button id="dReset">Reset ⟲</button>
+      </div>
+      <div id="dForm" style="font-family:var(--mono);font-size:1.25rem;margin:6px 0 10px"></div>
+      <div id="dHist" style="font-family:var(--mono);font-size:.92rem;color:var(--text-soft);line-height:1.9"></div>
+    </div>
+
+    <h2>The four levels (Chomsky, 1956)</h2>
+    <p>Chomsky classified grammars by <em>how restricted</em> their productions are. Tightening the rules shrinks the language class, and, beautifully, each class matches a kind of machine and sits strictly inside the next. Here \(A,B\) are nonterminals, \(a\) a terminal, and \(\alpha,\beta,\gamma\) arbitrary strings of symbols.</p>
+
+    <table style="width:100%;border-collapse:collapse;font-family:var(--sans);font-size:.9rem;margin:1.2em 0">
+      <thead>
+        <tr style="text-align:left;border-bottom:2px solid var(--border)">
+          <th style="padding:8px 6px">Type</th><th>Class</th><th>Production form</th><th>Recognizer</th><th>Example</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr style="border-bottom:1px solid var(--border)"><td style="padding:8px 6px"><b>3</b></td><td>Regular</td><td><code>A → aB</code> or <code>A → a</code></td><td>Finite automaton</td><td>\((0\mid1)^*1\)</td></tr>
+        <tr style="border-bottom:1px solid var(--border)"><td style="padding:8px 6px"><b>2</b></td><td>Context-free</td><td><code>A → γ</code></td><td>Pushdown automaton (+ stack)</td><td>\(a^n b^n\), Dyck</td></tr>
+        <tr style="border-bottom:1px solid var(--border)"><td style="padding:8px 6px"><b>1</b></td><td>Context-sensitive</td><td><code>αAβ → αγβ</code>, \(\gamma\neq\varepsilon\)</td><td>Linear-bounded automaton</td><td>\(a^n b^n c^n\)</td></tr>
+        <tr><td style="padding:8px 6px"><b>0</b></td><td>Recursively enumerable</td><td><code>α → β</code> (unrestricted)</td><td>Turing machine</td><td>the halting set</td></tr>
+      </tbody>
+    </table>
+
+    <p>The single most important fact is that the four classes nest, and nest <em>strictly</em>:</p>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(the strict Chomsky ladder)</span></div>
+      <p style="text-align:center;font-size:1.1rem">\[ \text{Regular} \subsetneq \text{Context-free} \subsetneq \text{Context-sensitive} \subsetneq \text{Recursively enumerable} \]</p>
+      <p>Each class is contained in the next, and every containment is <em>proper</em>: at each higher rung there is a language that no lower-rung machine can recognize.</p>
+    </div>
+
+    <p>The "context-free" name comes from its rule shape \(A \to \gamma\): a nonterminal is rewritten regardless of its neighbours. A context-<em>sensitive</em> rule \(\alpha A\beta \to \alpha\gamma\beta\) may only rewrite \(A\) when it sits between specific context \(\alpha\) and \(\beta\), strictly more expressive, which is what lets it enforce a third matched count like \(a^n b^n c^n\). The word "strict" (\(\subsetneq\)) is doing real work: both halves can be proved, and the witnesses are languages we meet throughout Part 0.</p>
+
+    <details class="proof">
+      <summary>Show why each inclusion holds, and why each is strict</summary>
+      <div class="proof-body">
+        <p><strong>The inclusions hold (by rule shape).</strong> The grammar restrictions only get looser as we go up, so every grammar of one type is already a legal grammar of the next:</p>
+        <ul>
+          <li><em>Regular \(\subseteq\) Context-free.</em> A right-linear rule \(A\to aB\) or \(A\to a\) already has a single nonterminal on its left, which is exactly the context-free shape \(A\to\gamma\).</li>
+          <li><em>Context-free \(\subseteq\) Context-sensitive.</em> After deleting \(\varepsilon\)-productions (a standard normal form, HMU §7.1), every context-free rule \(A\to\gamma\) has \(|\gamma|\ge 1\), so it is <span class="term" data-term="non-contracting">non-contracting</span>, the defining property of context-sensitive grammars (§0.3.2). (The empty string is handled separately, which is why the inclusion is stated for \(\varepsilon\)-free languages.)</li>
+          <li><em>Context-sensitive \(\subseteq\) Recursively enumerable.</em> A context-sensitive grammar is a special case of an unrestricted (Type-0) grammar, which generates exactly the RE languages.</li>
+        </ul>
+        <p><strong>The inclusions are strict (by witnesses).</strong> Each gap is exhibited by a concrete language proved to live on the upper rung but not the lower one:</p>
+        <ul>
+          <li><em>Regular \(\subsetneq\) Context-free.</em> \(\{a^n b^n\}\) is context-free (grammar \(S\to aSb\mid\varepsilon\)) but not regular (pumping lemma, <a href="02-regular-languages-and-automata.html">§0.2</a>).</li>
+          <li><em>Context-free \(\subsetneq\) Context-sensitive.</em> \(\{a^n b^n c^n\}\) is context-sensitive but not context-free (CFL pumping lemma, <a href="03a-context-free-languages.html">§0.3.1</a>).</li>
+          <li><em>Context-sensitive \(\subsetneq\) Recursively enumerable.</em> The halting set is RE but not even recursive; since every context-sensitive language <em>is</em> recursive (<a href="03b-context-sensitive-languages.html">§0.3.2</a>), it cannot be context-sensitive.</li>
+        </ul>
+        <p>Taken together, these prove the ladder is strict at every step. <span class="qed">∎</span></p>
+      </div>
+    </details>
+
+    <h2>Explore the ladder</h2>
+    <p>Click any level to see its machine, an example language, and, looking ahead, what neural sequence models do with it.</p>
+    <div data-widget="chomsky"></div>
+
+    <h2>Where this lands for neural networks</h2>
+    <p>This ladder is the backbone of the whole field. Delétang et al. (2023) literally group 15 sequence tasks by their Chomsky level and show the level <em>predicts</em> which architectures generalize: RNNs/Transformers handle (much of) the regular rung, LSTMs add counter languages, and only models with structured memory (a stack or tape) climb to context-free and context-sensitive tasks. We study that result in <a href="../part2/f1-chomsky-hierarchy.html">F.1</a>.</p>
+
+    <div class="callout warn">
+      <div class="ct">⚠ A subtlety: neural nets don't sit on a clean rung</div>
+      <p>The Chomsky hierarchy grades models by <em>memory</em> (none → stack → bounded tape → unbounded tape). A Transformer's single forward pass is better described by <em>parallel circuit</em> classes like <span class="term" data-term="TC0">\(\mathsf{TC}^0\)</span> (see <a href="06-circuit-complexity.html">§0.6</a>), which cut <em>across</em> the hierarchy. So we will use <strong>two</strong> rulers, the Chomsky hierarchy (memory) and the circuit hierarchy (parallel depth), and the survey in <a href="../part2/g1-survey.html">G.1</a> reconciles them. A <strong>third</strong> ruler, <em>description length</em> (how compressible the pattern is), appears in <a href="08-compression-and-information.html">§0.8</a> and lines up rung-by-rung with these two.</p>
+    </div>
+
+    <h2>A second ladder: the circuit hierarchy</h2>
+    <p>Why two rulers? Because the Chomsky rung of a language does <em>not</em> tell you whether a transformer can learn it. Hu et al. (2025, ACL Outstanding Paper) put it plainly: "there are languages at each level of the Chomsky hierarchy that a transformer cannot recognize," and conversely transformers can learn some context-free languages while failing on some <em>regular</em> ones (Hu et al. §2.2, citing Strobl et al. 2024 and Merrill &amp; Sabharwal 2023). Memory depth and transformer-difficulty are simply different questions.</p>
+    <p>The companion ruler is the <strong>circuit complexity hierarchy</strong>, which measures how much <em>parallel</em> work a fixed-depth network can do. Two logics name the rungs that matter for transformers:</p>
+    <ul>
+      <li><span class="term" data-tip="First-order logic with majority quantifiers: a logic whose formulas count how many positions satisfy a condition. A proven upper bound on what transformers can recognize.">FO(M)</span>, first-order logic with majority, is a proven <em>upper bound</em>: any language a transformer recognizes can be rewritten as an FO(M) formula that counts positions satisfying a predicate (Hu et al. §2.2; Merrill &amp; Sabharwal 2023). It corresponds to the circuit class <span class="term" data-term="TC0">\(\mathsf{TC}^0\)</span>.</li>
+      <li><span class="term" data-tip="C-RASP: a restricted version of the RASP transformer-programming language. Languages definable in C-RASP tend to length-generalize when learned by a transformer.">C-RASP</span> is a smaller, more practical fragment (\(\textsf{C-RASP} \subset \textsf{FO(M)}\)) whose programs tend to <em>length-generalize</em> when a transformer learns them (Hu et al. §2.2, citing Yang &amp; Chiang 2024).</li>
+    </ul>
+    <p>Overlaying the two ladders gives a small grid. A language can be high on the Chomsky ladder yet still inside the transformer's circuit limits, or low on it yet outside them. Hu et al. test this directly by <em>pre-pretraining</em> transformers on formal languages before natural-language training, and find the best transfer comes from a language that sits in the overlap: <span class="term" data-term="Shuffle-Dyck">\(k\)-Shuffle Dyck</span>, which is strictly context-sensitive yet definable in C-RASP. Pre-pretraining on it let a 1B-parameter model reach the same loss with a <strong>33% smaller token budget</strong>, and the attention heads it learned stayed crucial for syntax (Hu et al., abstract and §6). We develop the circuit ruler in <a href="06-circuit-complexity.html">§0.6</a> and the logic in <a href="07-logic-descriptive-complexity.html">§0.7</a>; the Shuffle-Dyck example returns in <a href="04-counter-and-dyck.html">§0.4</a>.</p>
+
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Language</th><th>Chomsky rung</th><th>Inside transformer limits? (C-RASP / FO(M))</th></tr></thead>
+        <tbody>
+          <tr><td>\(k\)-Dyck (nested brackets)</td><td>context-free</td><td>in FO(M)</td></tr>
+          <tr><td>\(k\)-Shuffle Dyck (crossing brackets)</td><td>context-sensitive</td><td>in C-RASP, the pre-pretraining sweet spot</td></tr>
+          <tr><td>\(ww\) (copy language)</td><td>context-sensitive</td><td>in FO(M), not C-RASP</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="ref-note" style="font-family:var(--sans);font-size:.85rem;color:var(--muted)">After Hu et al. (2025), Figure 1 and §3.2.</p>
+
+    <h2>Both rulers are dynamic programming</h2>
+    <p>The two ladders can look like separate bookkeeping systems. They are not. Underneath both sits a single idea, and it is one every neural-network paper in this book leans on: <strong>recognizing a language is a dynamic program</strong>. A <span class="term" data-tip="An algorithm that solves a problem by filling a table of subproblem answers, each computed from earlier entries; equivalently, evaluating a directed acyclic graph of dependencies.">dynamic program</span> (DP) fills a table of subproblem answers, each built from earlier ones; drawn as a graph of "which cell needs which", it is exactly the <em>computation graph</em> that Faith and Fate (<a href="../part2/f4-compositionality-limits.html">F.4</a>) uses to measure task difficulty. What changes as you climb the Chomsky ladder is the <em>shape</em> of that recurrence.</p>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the shape of the DP <em>is</em> the machine)</span></div>
+      <p>Each rung is recognition by a DP of a characteristic shape, where the table cell and the state it carries grow exactly as the memory model does:</p>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Recurrence</th><th>Each cell depends on</th><th>State per cell</th><th>= Machine / rung</th></tr></thead>
+          <tbody>
+            <tr><td>\(d_i=\delta(d_{i-1},x_i)\)</td><td>the previous cell</td><td>\(O(1)\)</td><td>DFA &middot; <strong>regular</strong></td></tr>
+            <tr><td>\(d_i=\delta(d_{i-1},x_i,\text{counters})\)</td><td>previous cell + tallies</td><td>integer counters</td><td>counter machine (<a href="04-counter-and-dyck.html">§0.4</a>)</td></tr>
+            <tr><td>\(d_{i,j}=\bigvee_{k}\,d_{i,k}\otimes d_{k,j}\)</td><td>two shorter sub-spans</td><td>set of nonterminals</td><td>CYK / PDA &middot; <strong>context-free</strong></td></tr>
+            <tr><td>reachability over tape configs</td><td>configs one move earlier</td><td>a length-\(n\) tape</td><td>LBA &middot; <strong>context-sensitive</strong></td></tr>
+            <tr><td>reachability, unbounded tape</td><td>configs one move earlier</td><td>unbounded</td><td>TM &middot; <strong>recursively enumerable</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The left-to-right scan \(d_i=\delta(d_{i-1},x_i)\) is the simplest DP there is, and it is just <em>running a DFA</em>; the span recurrence \(d_{i,j}\) is the CYK parser of <a href="03a-context-free-languages.html">§0.3.1</a>. So the Chomsky ladder is really grading <strong>how much state the DP carries</strong>.</p>
+    </div>
+
+    <p>Where does the <em>circuit</em> ruler come from, then? From a second, independent property of the same recurrence: its <strong>sequential depth</strong>, the length of the longest dependency chain in the computation graph. A fixed-depth network has a fixed budget of serial steps in one pass, so it can only follow a short critical path. This splits dynamic programs in two:</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(parallel vs. serial: the second axis)</span></div>
+      <ul>
+        <li><strong>Parallelizable DPs fit a forward pass.</strong> When the combine step is <em>associative</em> (a semigroup product), the whole table is a <span class="term" data-tip="A prefix scan computes all running products of an associative operation; its dependency depth is logarithmic, so it parallelizes.">prefix scan</span> of depth \(O(\log n)\), so it lives in \(\mathsf{TC}^0\) and a single transformer or state-space-model pass can compute it. Running a DFA qualifies: state transitions compose associatively, which is precisely the "shortcut to automata" (<a href="../part2/c1-shortcuts-to-automata.html">C.1</a>) and the parallel scan that defines SSMs (<a href="../part1/13-state-space-models.html">1.3</a>).</li>
+        <li><strong>Inherently serial DPs do not.</strong> When no algebraic shortcut exists and cell \(i\) genuinely needs the finished value of cell \(i-1\), the critical path is as long as the table, beyond a fixed-depth pass. The model must spend real serial steps, one emitted token per cell: this is chain-of-thought (<a href="../part2/d3-chain-of-thought.html">D.3</a>), and with \(t(n)\) steps you can fill \(t(n)\) cells, so polynomially many steps reach all of \(\mathsf{P}\).</li>
+      </ul>
+      <p>So the two rulers measure two features of one object. The <strong>Chomsky ladder grades the DP's state</strong> (how much memory a cell carries); the <strong>circuit/CoT ladder grades the DP's sequential depth</strong> (how long its critical path is). A language can be high on one and low on the other, which is exactly why the two rulers disagree.</p>
+    </div>
+    <p>This is the through-line for Part II: a transformer's forward pass can shortcut the <em>parallelizable</em> recurrences (regular languages via the transition monoid, bounded-depth Dyck) but must fall back on chain-of-thought for the <em>serial</em> ones, and even then training may only learn to pattern-match the computation graph rather than execute it. The neural payoff is developed in <a href="../part2/d3-chain-of-thought.html">D.3</a>.</p>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Grammar \(=(V,\Sigma,P,S)\); derivations; the four production-rule restrictions; and the strict inclusion ladder Regular ⊊ CF ⊊ CS ⊊ RE, with its matching machines. You also have the unifying picture: <strong>recognition is dynamic programming</strong>, the recurrence's <em>state</em> sets its Chomsky rung while its <em>sequential depth</em> sets its circuit class (and its <em>description length</em>, the third ruler of <a href="08-compression-and-information.html">§0.8</a>, its compressibility), so the book's rulers are several measurements of one object. Next we take each higher rung in turn: <a href="03a-context-free-languages.html">0.3.1 context-free</a>, <a href="03b-context-sensitive-languages.html">0.3.2 context-sensitive</a>, and <a href="03c-recursively-enumerable.html">0.3.3 recursively enumerable</a> languages.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var form = [["S", true]]; // each item: [symbol, isNonterminal]
+      var history = [];
+      var elForm = document.getElementById("dForm");
+      var elHist = document.getElementById("dHist");
+
+      function render() {
+        // find leftmost nonterminal index
+        var li = -1;
+        for (var i = 0; i < form.length; i++) { if (form[i][1]) { li = i; break; } }
+        var html = "";
+        if (form.length === 0) html = "ε";
+        form.forEach(function (it, i) {
+          var sym = it[0];
+          if (i === li) html += "<span style='background:var(--accent);color:#fff;padding:1px 6px;border-radius:5px'>" + sym + "</span>";
+          else html += "<span" + (it[1] ? " style='color:var(--accent-2)'" : "") + ">" + sym + "</span>";
+        });
+        var done = li === -1;
+        elForm.innerHTML = html + (done ? " &nbsp;<span class='verdict accept'>terminal string ✓</span>" : "");
+        document.getElementById("dGrow").disabled = done;
+        document.getElementById("dEnd").disabled = done;
+        // history
+        elHist.innerHTML = history.map(function (s) { return "⇒ " + s; }).join("<br>");
+      }
+      function snapshot() {
+        if (form.length === 0) return "ε";
+        return form.map(function (it) { return it[0]; }).join("");
+      }
+      function leftmost() { for (var i = 0; i < form.length; i++) if (form[i][1]) return i; return -1; }
+
+      function grow() {
+        var i = leftmost(); if (i === -1) return;
+        form.splice(i, 1, ["a", false], ["S", true], ["b", false]);
+        history.push(snapshot()); render();
+      }
+      function end() {
+        var i = leftmost(); if (i === -1) return;
+        form.splice(i, 1); // S -> ε
+        history.push(snapshot()); render();
+      }
+      function reset() { form = [["S", true]]; history = ["S"]; render(); }
+
+      document.getElementById("dGrow").onclick = grow;
+      document.getElementById("dEnd").onclick = end;
+      document.getElementById("dReset").onclick = reset;
+      reset();
+    })();
+  </script>
+</body>
+</html>

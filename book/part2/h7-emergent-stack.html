@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>H.7 Do transformers build a stack?</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/h7-emergent-stack";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread H</span>
+    <h1>H.7 Do transformers build a stack?</h1>
+    <p class="lead">A transformer has no recurrence and no obvious place to keep a pushdown stack, yet it learns Dyck and Shuffle languages whose natural memory is exactly a stack. Two empirical studies ask whether the model secretly builds one anyway. Ebrahimi, Gelda &amp; Zhang read it off the attention maps; Tiwari, Gupta &amp; Hahn read it out of the hidden states with a probe. Both find a stack hiding in plain sight, and both stop short of the harder question of whether the model actually uses it.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2502.01432 · source slug <code>tiwari_emergent_stack</code> · Tiwari, Gupta &amp; Hahn (BITS Pilani / Saarland), ICLR 2025 Workshop (World Models)</div>
+      <p class="claim">Encoder transformers trained as next-token predictors on counter languages (Dyck-1 and the k-Shuffles of Dyck-1) develop internal representations that linearly encode the per-token stack depth (the counter value), recovered by simple probing classifiers, evidence of an emergent stack-like representation. The authors explicitly make no claim about whether this representation is causally used.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2502.01432" target="_blank" rel="noopener">arXiv 2502.01432</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/04-counter-and-dyck.html">0.4 Counter &amp; Dyck</a>
+        <a class="chip" href="b1-recognizing-fls.html">B.1 Recognizing FLs</a>
+        <a class="chip" href="b3-bounded-hierarchical.html">B.3 Bounded hierarchical</a>
+        <a class="chip" href="h6-dyck-interpretability.html">H.6 Attention is not the algorithm</a>
+        <a class="chip" href="../part4/44-analysis-methods.html">4.4 Probing methods</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>A pushdown stack is the canonical memory for nested structure: to know whether <code>([])</code> is balanced you push on every opener and pop on every closer, and the running <em>stack depth</em> is all you need. RNNs and LSTMs have a hidden state that can implement this directly (<a href="e1-rnn-hierarchy.html">E.1</a>). A transformer does not: it has no recurrence, recomputes from scratch at every position, and famously struggles with Dyck-2 in the limit (<a href="a1-hahn-limitations.html">A.1</a>). And yet, at practical lengths, transformers learn Dyck-1 and Shuffle-Dyck cleanly (<a href="b1-recognizing-fls.html">B.1</a>). The natural question is <em>how</em>: do they reconstruct something stack-shaped inside the residual stream, or do they solve the task by some unrelated trick? Two papers, four years apart, attack this with different tools and reach the same picture.</p>
+
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(stack depth = counter value)</span></div>
+      <p>For Dyck-1, the stack depth after a prefix is the running count \(c_i = \#(\,-\,\#)\) of unmatched openers (<a href="../foundations/04-counter-and-dyck.html">0.4</a>). For Shuffle-\(k\) (the interleaving of \(k\) independent Dyck-1 languages over disjoint bracket pairs) there are \(k\) counters, one per bracket type, each a separate stack depth. Recognizing the language is exactly tracking these depths and checking they never go negative and end at zero.</p>
+    </div>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>Both papers use the same kind of model the rest of Thread B uses: an encoder-only transformer with a language-modeling head, trained on the prediction task of Bhattamishra et al. (<a href="b1-recognizing-fls.html">B.1</a>), where at each position the model predicts the set of symbols that could legally come next. A string is "recognized" only if every position is predicted correctly. The languages are Dyck-1, Shuffle-2, Shuffle-4, and Shuffle-6. The interpretability question is then: where, if anywhere, do the \(k\) stack depths live inside the network?</p>
+
+    <h2>3 · Evidence one: the attention map looks like a stack</h2>
+    <p>Ebrahimi, Gelda &amp; Zhang (<a href="https://arxiv.org/abs/2010.04303" target="_blank" rel="noopener">arXiv:2010.04303</a>, Findings of EMNLP 2020) train a small two-layer, four-head encoder (model dimension 256, around 1.6M parameters) on \(\mathcal{D}_n\) for \(n=1,2,3,4\), training on lengths 2 to 50 and testing far beyond, on lengths 76 to 126. Their key manipulation is a single special <em>starting symbol</em> \(\mathsf{T}\): the variant that prepends it (SA\(^+\)) versus the one that does not (SA\(^-\)).</p>
+    <p>The second-layer attention becomes almost hard: each closing bracket attends to the last <em>unmatched</em> opening bracket, exactly the pop-then-peek of a stack machine, and the end of a clause attends to \(\mathsf{T}\), which acts as the marker for an empty stack. Concretely, the <code>]</code> in <code>([])</code> first resolves the inner <code>[</code>, then attends to the still-open <code>(</code>, which fixes the next legal closer.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(Ebrahimi et al. 2020, generalization to lengths 76 to 126)</span></div>
+      <p>The starting symbol is decisive. On \(\mathcal{D}_2\), SA\(^-\) collapses on long strings (14.52% at length 76 to 100, essentially 0% at 102 to 126), while SA\(^+\) reaches 93.34% then 58.82%. The pattern holds at higher bracket counts, where SA\(^+\) stays near 93% at length 76 to 100 and improves with \(n\) on the longest strings (58.82% on \(\mathcal{D}_2\), 66.88% on \(\mathcal{D}_3\), 72.38% on \(\mathcal{D}_4\) at 102 to 126). Strikingly, this memoryless model is on par with an LSTM of similar size. A <em>compatibility</em> score (does the highest-weighted key match a stack recognizer's top-of-stack?) is near zero for SA\(^-\) but near perfect for SA\(^+\) on training lengths, and correlates with accuracy at \(\gtrsim 90\%\).</p>
+    </div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Model</th><th>\(\mathcal{D}_1\)</th><th>\(\mathcal{D}_2\)</th><th>\(\mathcal{D}_3\)</th><th>\(\mathcal{D}_4\)</th></tr></thead>
+        <tbody>
+          <tr><td>SA\(^-\) (no start symbol)</td><td>98.88</td><td>0.006</td><td>5.50</td><td>9.08</td></tr>
+          <tr><td>SA\(^+\) (start symbol)</td><td>100.0</td><td>58.82</td><td>66.88</td><td>72.38</td></tr>
+          <tr><td>LSTM\(^-\)</td><td>99.64</td><td>73.20</td><td>65.06</td><td>60.24</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size:.85rem;color:var(--muted)">Accuracy (%) on the longest test bucket, lengths 102 to 126. The starting symbol lifts self-attention from a complete failure to LSTM-class performance; note that unlike the LSTM, self-attention <em>improves</em> as the number of bracket types grows.</p>
+
+    <h2>4 · Evidence two: the stack is in the residual stream</h2>
+    <p>Tiwari, Gupta &amp; Hahn (<a href="https://arxiv.org/abs/2502.01432" target="_blank" rel="noopener">arXiv:2502.01432</a>) take the more direct route of <span class="term" data-tip="Train a small classifier to predict a property (here, stack depth) from a model's frozen hidden states. High accuracy means the property is linearly available in the representation.">probing</span>. They train the encoder transformers on Dyck-1 and Shuffle-2/4/6, freeze them, and then train a separate classifier to predict the stack depth at each token from the hidden state, one probe per stack for the Shuffle-\(k\) models. To guard against the probe just memorizing, they compare against a control with randomized labels, which should be unlearnable if the probe is honest.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(Tiwari, Gupta &amp; Hahn 2025, probing for stack depth)</span></div>
+      <p>Stack depth is recovered with high accuracy at each token, even by <em>linear</em> probes, while the randomized-label control stays near chance: the depth signal is genuinely in the representation, not an artifact of an over-powerful probe. Probe accuracy is <em>higher</em> for Shuffle-\(k\) than for Dyck-1 and grows with \(k\). The authors attribute this to update frequency: the single Dyck-1 stack changes on every token, whereas each of the six Shuffle-6 stacks changes only about every sixth token, so its depth is locally more stable and easier to read out.</p>
+    </div>
+    <h3>See it: the quantity a probe is recovering</h3>
+    <p>The probe is reading off the same per-token stack depth you can compute by hand. Toggle the language and watch the depth (or, for Shuffle-2, the two independent depths) evolve; that integer at each step is what shows up linearly in the hidden state.</p>
+    <div class="widget" id="h7">
+      <div class="wtitle">🥞 Per-token stack depth (what the probe reads out)</div>
+      <div class="whelp">Dyck-1: one stack. Shuffle-2: two independent stacks for () and []. Membership = every depth stays &ge; 0 and ends at 0.</div>
+      <div class="controls">
+        <button id="h7Dyck" class="primary">Dyck-1</button>
+        <button id="h7Shuf">Shuffle-2</button>
+        <button id="h7Rand">Random</button>
+      </div>
+      <input id="h7In" type="text" value="(()(()))" spellcheck="false"
+        style="font-family:var(--mono);padding:6px 8px;margin-top:8px;border-radius:7px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text);width:240px">
+      <div id="h7Out" style="margin-top:10px"></div>
+    </div>
+
+    <h2>5 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Decodable is not the same as used.</strong> Tiwari et al. are explicit that they make <em>no</em> causal claim: a high probe accuracy shows the stack depth is <em>present</em>, not that the next-token head reads it. This is exactly the warning of <a href="h6-dyck-interpretability.html">H.6</a>, where probe-decodable features on Dyck transformers turned out to vary in their causal weight, and where near-uniform, non-stack-like attention can solve the task just as well.</li>
+      <li><strong>It is bounded, not unbounded, memory.</strong> The probes succeed at the practical lengths trained on; nothing here evades the precision and depth limits that bite asymptotically (<a href="a1-hahn-limitations.html">A.1</a>, <a href="../foundations/06-circuit-complexity.html">0.6</a>).</li>
+      <li><strong>Shuffle is counters, Dyck-2 is a real stack.</strong> Shuffle-\(k\) needs \(k\) independent <em>counters</em>, which attention fakes as sums (<a href="b1-recognizing-fls.html">B.1</a>). True Dyck-2 (interleaved nesting of two bracket types) needs a genuine last-in-first-out stack; Ebrahimi's \(\mathcal{D}_n\) probes that harder regime, and accuracy does degrade with depth and length.</li>
+      <li><strong>Small models, formal data.</strong> Both studies use small encoders trained on synthetic languages, not large pretrained LLMs. They tell us about mechanism in a controlled setting, not about a stack circuit in a frontier model.</li>
+    </ul>
+
+    <h2>6 · Connections</h2>
+    <ul>
+      <li><strong>The counting view.</strong> Why attention can fake a counter at all: <a href="b1-recognizing-fls.html">B.1</a>; the foundation is <a href="../foundations/04-counter-and-dyck.html">0.4</a>.</li>
+      <li><strong>The construction view.</strong> How few layers/width suffice for bounded-depth Dyck: <a href="b3-bounded-hierarchical.html">B.3</a>; the optimal-memory RNN analogue is Hewitt et al. (<a href="e1-rnn-hierarchy.html">E.1</a>).</li>
+      <li><strong>The interpretability caveat.</strong> Non-uniqueness of solutions and decodable-versus-causal: <a href="h6-dyck-interpretability.html">H.6</a>; probing as a method: <a href="../part4/44-analysis-methods.html">4.4</a>.</li>
+      <li><strong>Explicit stacks.</strong> When you bolt a real differentiable stack onto the architecture instead: Pushdown Layers (<a href="b6-pushdown-layers.html">B.6</a>).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That trained transformers, despite having no recurrence, build a stack-shaped representation of nested structure: Ebrahimi et al. see it in near-hard attention that pops to the last unmatched opener (and a starting symbol that marks the empty stack), and Tiwari, Gupta &amp; Hahn recover the per-token stack depth with a linear probe whose control stays at chance. The honest caveat, shared with H.6, is that finding the stack <em>decodable</em> is not the same as proving the model <em>uses</em> it.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var mode = "dyck";
+      var inp = document.getElementById("h7In"), out = document.getElementById("h7Out");
+      function chip(txt, bg) {
+        return "<span style='display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;margin:1px;border-radius:5px;background:" +
+          bg + ";color:#fff;font-family:var(--mono);font-size:.7rem;font-weight:700'>" + txt + "</span>";
+      }
+      function renderDyck() {
+        var s = inp.value.replace(/[^()]/g, ""), c = 0, ok = true, cells = "";
+        for (var i = 0; i < s.length; i++) {
+          c += s[i] === "(" ? 1 : -1;
+          if (c < 0) ok = false;
+          cells += "<span style='display:inline-flex;flex-direction:column;align-items:center'>" + chip(s[i], "var(--muted)") + chip(c, c < 0 ? "#ef4444" : "var(--accent)") + "</span>";
+        }
+        var member = ok && c === 0;
+        out.innerHTML =
+          "<div style='font-family:var(--sans);font-size:.78rem;color:var(--muted);margin-bottom:4px'>symbol / stack depth</div>" +
+          "<div style='line-height:1.4'>" + cells + "</div>" +
+          "<div style='margin-top:8px'><span style='display:inline-block;padding:4px 10px;border-radius:6px;font-weight:700;color:#fff;background:" +
+          (member ? "var(--accent)" : "#ef4444") + "'>" + (member ? "∈ Dyck-1" : "∉ Dyck-1") + "</span></div>";
+      }
+      function renderShuffle() {
+        var s = inp.value.replace(/[^()\[\]]/g, ""), cr = 0, cs = 0, ok = true, cells = "";
+        for (var i = 0; i < s.length; i++) {
+          var ch = s[i];
+          if (ch === "(") cr++; else if (ch === ")") cr--;
+          else if (ch === "[") cs++; else if (ch === "]") cs--;
+          if (cr < 0 || cs < 0) ok = false;
+          var bad = cr < 0 || cs < 0;
+          cells += "<span style='display:inline-flex;flex-direction:column;align-items:center'>" +
+            chip(ch, "var(--muted)") + chip("(" + cr, "var(--accent)") + chip("[" + cs, bad ? "#ef4444" : "var(--border)") + "</span>";
+        }
+        var member = ok && cr === 0 && cs === 0;
+        out.innerHTML =
+          "<div style='font-family:var(--sans);font-size:.78rem;color:var(--muted);margin-bottom:4px'>symbol / depth of stack () / depth of stack []</div>" +
+          "<div style='line-height:1.4'>" + cells + "</div>" +
+          "<div style='margin-top:8px'><span style='display:inline-block;padding:4px 10px;border-radius:6px;font-weight:700;color:#fff;background:" +
+          (member ? "var(--accent)" : "#ef4444") + "'>" + (member ? "∈ Shuffle-2" : "∉ Shuffle-2") + "</span> " +
+          "<span style='font-family:var(--sans);font-size:.8rem;color:var(--muted)'>each stack is tracked independently; crossing like ([)] is allowed.</span></div>";
+      }
+      function render() { mode === "dyck" ? renderDyck() : renderShuffle(); }
+      document.getElementById("h7Dyck").onclick = function () {
+        mode = "dyck"; this.classList.add("primary"); document.getElementById("h7Shuf").classList.remove("primary");
+        inp.value = "(()(()))"; render();
+      };
+      document.getElementById("h7Shuf").onclick = function () {
+        mode = "shuffle"; this.classList.add("primary"); document.getElementById("h7Dyck").classList.remove("primary");
+        inp.value = "([)(])"; render();
+      };
+      document.getElementById("h7Rand").onclick = function () {
+        if (mode === "dyck") {
+          var depth = 0, s = "", steps = 8 + Math.floor(Math.random() * 6);
+          for (var i = 0; i < steps; i++) { if (depth > 0 && (Math.random() < 0.5 || s.length > steps)) { s += ")"; depth--; } else { s += "("; depth++; } }
+          while (depth-- > 0) s += ")";
+          inp.value = s;
+        } else {
+          var dr = 0, ds = 0, t = "", n = 8 + Math.floor(Math.random() * 6);
+          for (var j = 0; j < n; j++) {
+            var r = Math.random();
+            if (r < 0.3) { t += "("; dr++; }
+            else if (r < 0.5 && dr > 0) { t += ")"; dr--; }
+            else if (r < 0.8) { t += "["; ds++; }
+            else if (ds > 0) { t += "]"; ds--; }
+            else { t += "("; dr++; }
+          }
+          while (dr-- > 0) t += ")";
+          while (ds-- > 0) t += "]";
+          inp.value = t;
+        }
+        render();
+      };
+      inp.oninput = render;
+      render();
+    })();
+  </script>
+</body>
+</html>

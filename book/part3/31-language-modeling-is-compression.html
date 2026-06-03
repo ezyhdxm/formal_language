@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3.1 Language modeling is compression</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part3/31-language-modeling-is-compression";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part III · Compression</span>
+    <h1>3.1 Language modeling is compression</h1>
+    <p class="lead">In <a href="../foundations/08-compression-and-information.html">§0.8</a> we proved that a next-token predictor <em>is</em> a lossless compressor. This paper runs that equivalence at scale: drop a foundation model into an arithmetic coder and a text-trained network compresses images and audio better than the specialist codecs PNG and FLAC, while handing us a fresh, quantitative reading of scaling laws and tokenization.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2309.10668 · source slug <code>deletang_lm_is_compression</code> · Delétang, Ruoss, Duquenne, Catt, Genewein, Mattern, Grau-Moya, Wenliang, Aitchison, Orseau, Hutter &amp; Veness, ICLR 2024 (Google DeepMind)</div>
+      <p class="claim">Large language models are powerful general-purpose compressors: used with arithmetic coding, Chinchilla 70B compresses ImageNet patches to 43.4% (vs PNG's 58.5%) and LibriSpeech to 16.4% (vs FLAC's 30.3%) of raw size, despite being trained only on text. Reading prediction as compression then yields novel views of scaling laws (there is an optimal model size once the model's own bits are counted), tokenization, and in-context learning.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2309.10668" target="_blank" rel="noopener">arXiv 2309.10668</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/08-compression-and-information.html">0.8 Compression &amp; information</a>
+        <a class="chip" href="../foundations/05-turing-machines.html">0.5 Kolmogorov complexity</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>The prediction-compression equivalence is old (Shannon, then Solomonoff), but it was mostly a slogan. This paper makes it an instrument. If a model assigns probabilities to the next symbol, arithmetic coding turns those probabilities into a bit-exact, reversible code whose length is \(-\sum_t \log_2 q(x_t\mid x_{<t})\). So <em>any</em> trained predictor is already a compressor, and its compression rate is a clean, label-free measurement of how much structure it captured. The striking demonstration is that a model trained only on text is a strong <em>general-purpose</em> compressor, which is only possible if it learned regularities that transfer across modalities.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/31-scaling.png" alt="Adjusted compression rate versus model size for transformers: the curve falls then rises, with a minimum at an intermediate model size for a fixed dataset.">
+      <figcaption><span class="figsrc">Figure 2 · Delétang et al., ICLR 2024 · <a href="https://arxiv.org/abs/2309.10668" target="_blank" rel="noopener">arXiv:2309.10668</a></span> Adjusted compression rate (the model's own parameter bits counted as part of the compressed size) versus model size. Bigger predicts better, but once you must also transmit the codec, there is an optimal model size for a given dataset, a scaling law derived purely from compression.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>Let \(q\) be an autoregressive model over \(\Sigma^*\). Feeding \(q\) to an arithmetic coder gives a lossless codec; the <strong>compression rate</strong> is (compressed size / raw size), lower is better. The paper compares two kinds of model on three 1GB datasets (text <code>enwik9</code>, ImageNet patches, LibriSpeech audio):</p>
+    <ul>
+      <li><strong>Specialist transformers</strong> trained from scratch on <code>enwik8</code>, small, and overfit to the text modality.</li>
+      <li><strong>Foundation models</strong> (Llama 2, Chinchilla up to 70B) pretrained on broad text, used off the shelf as the coder's model.</li>
+    </ul>
+    <p>Two notions of rate are tracked, and the distinction is the conceptual heart of the chapter:</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(raw vs. adjusted compression rate)</span></div>
+      <p>The <strong>raw</strong> rate counts only the encoded data. The <strong>adjusted</strong> rate also counts the bits needed to transmit the model itself, \(\text{adjusted} = \dfrac{L(\text{data}\mid q) + L(q)}{\text{raw size}}\). The adjusted rate is exactly the two-part <span class="term" data-tip="Minimum Description Length: pick the model minimizing bits-to-describe-the-model plus bits-to-encode-data-with-it.">MDL</span> code of <a href="../foundations/08-compression-and-information.html">§0.8</a>: you cannot call something compressed unless the decoder is given for free, and a 70B-parameter decoder is not free.</p>
+    </div>
+
+    <h2>3 · The key idea: a text predictor is a universal compressor</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Findings <span class="mb-name">(Delétang et al. 2024)</span></div>
+      <ul>
+        <li><strong>Cross-modal compression.</strong> Chinchilla 70B (text-only training) compresses ImageNet patches to 43.4% (PNG: 58.5%) and LibriSpeech to 16.4% (FLAC: 30.3%) of raw size. The specialist transformers, by contrast, beat the codecs only on text and balloon past 100% on images and audio, they overfit their modality.</li>
+        <li><strong>Scaling has an optimum once you pay for the model.</strong> On raw rate, bigger is monotonically better. On <em>adjusted</em> rate, the parameter bits eventually dominate, so for a fixed dataset there is an optimal model size (Figure 2). This re-derives a Chinchilla-style scaling statement from pure coding.</li>
+        <li><strong>Tokenization is pre-compression.</strong> A tokenizer is itself a (lossy-in-boundaries) compression step that trades sequence length for vocabulary size; the paper shows it changes measured rates and must be accounted for in any fair bits-per-byte comparison.</li>
+        <li><strong>In-context learning is online compression.</strong> The compression rate improves as the context grows: the model adapts to the stream, which is in-context learning seen as an adaptive code.</li>
+        <li><strong>The map runs both ways.</strong> Because the equivalence is invertible, even <code>gzip</code> can be turned into a (poor) conditional generative model.</li>
+      </ul>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(why this is a formal-language statement)</span></div>
+      <p>A low compression rate means the model found exploitable <em>structure</em>: repetition, grammar, long-range dependency, the very things the Chomsky and circuit rulers grade. Compressing a new modality well says the learned structure was general, not memorized. This is the empirical face of the <em>third ruler</em> from <a href="../foundations/08-compression-and-information.html">§0.8</a>: compression measures description length, and description length is structure.</p>
+    </div>
+
+    <h3>See it: raw beats adjusted, until the model's bits bite</h3>
+    <p>Slide the model size and the dataset size. The raw rate falls monotonically; the adjusted rate adds the cost of shipping the parameters and so turns up, leaving an MDL-optimal model size that grows with the data, exactly the shape of Figure 2.</p>
+    <div class="widget" id="cmp">
+      <div class="wtitle">📉 Raw vs. adjusted compression rate</div>
+      <div class="whelp">Adjusted = raw rate + (bits to transmit the model) / (raw data size). Its minimum is the MDL-optimal model.</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">dataset size:
+          <select id="cmpD" style="font-family:var(--mono);padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+            <option value="7">10 MB</option>
+            <option value="9" selected>1 GB</option>
+            <option value="11">100 GB</option>
+          </select>
+        </label>
+      </div>
+      <div id="cmpOut" style="margin-top:12px;overflow-x:auto"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not "LLMs are the best compressors".</strong> On <em>adjusted</em> rate, a 70B model's parameters can outweigh a 1GB file; classical codecs win when the model must be shipped. The headline numbers are raw rate.</li>
+      <li><strong>Training cost is excluded.</strong> Raw rate ignores the petabytes and compute that produced the model; it measures the deployed codec, not its provenance.</li>
+      <li><strong>No "understanding" claim.</strong> Compressing images is arithmetic coding over bytes under a good predictor, not perception. It is a statement about modeled probability, not semantics.</li>
+      <li><strong>Lossless only.</strong> The equivalence is about lossless coding given a model; lossy compression is a different setting.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The foundation.</strong> This is the equivalence of <a href="../foundations/08-compression-and-information.html">§0.8</a> measured; the adjusted rate is its MDL two-part code, developed in <a href="33-mdl-inductive-bias.html">3.3</a>.</li>
+      <li><strong>Forward to intelligence.</strong> If compression rate measures captured structure, does it track capability? That is <a href="32-compression-is-intelligence.html">3.2</a>.</li>
+      <li><strong>Same group, hard membership.</strong> The Chomsky-hierarchy benchmark (<a href="../part2/f1-chomsky-hierarchy.html">F.1</a>) is the 0/1 companion of this soft, probabilistic study.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That a foundation model used inside an arithmetic coder is a strong general-purpose compressor (Chinchilla beats PNG and FLAC on images and audio), that the raw-versus-adjusted distinction is the MDL two-part code and yields an optimal model size, and that tokenization and in-context learning both read naturally as compression. A low rate is a measurement of captured structure, the third ruler at work.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var Dsel = document.getElementById("cmpD"), out = document.getElementById("cmpOut");
+      function render() {
+        var Dexp = +Dsel.value;                 // dataset bytes = 10^Dexp
+        var D = Math.pow(10, Dexp);
+        var floor = 0.08;                        // entropy-rate floor of raw rate
+        function raw(sexp) { return floor + (1 - floor) * Math.exp(-0.6 * (sexp - 5)); }
+        function modelBytes(sexp) { return Math.pow(10, sexp) * 2; } // ~16 bits/param
+        function adj(sexp) { return raw(sexp) + modelBytes(sexp) / D; }
+        var lo = 5, hi = 11.5, W = 480, H = 230, pad = 40;
+        function X(s) { return pad + (s - lo) / (hi - lo) * (W - 2 * pad); }
+        var ymax = 1.0;
+        function Y(r) { return H - pad - Math.min(r, ymax) / ymax * (H - 2 * pad); }
+        // find adjusted minimum
+        var best = lo, bestv = Infinity;
+        for (var s = lo; s <= hi; s += 0.02) { var v = adj(s); if (v < bestv) { bestv = v; best = s; } }
+        function curve(fn, col, dash) {
+          var pts = [];
+          for (var s = lo; s <= hi; s += 0.1) pts.push(X(s).toFixed(1) + "," + Y(fn(s)).toFixed(1));
+          return "<polyline points='" + pts.join(" ") + "' fill='none' stroke='" + col + "' stroke-width='2.4' " + (dash ? "stroke-dasharray='5 4'" : "") + "/>";
+        }
+        var svg = "<svg width='100%' viewBox='0 0 " + W + " " + H + "' style='max-width:520px'>";
+        svg += "<rect x='" + pad + "' y='" + pad + "' width='" + (W - 2 * pad) + "' height='" + (H - 2 * pad) + "' fill='none' stroke='var(--border)'/>";
+        // 100% line
+        svg += "<line x1='" + pad + "' y1='" + Y(1) + "' x2='" + (W - pad) + "' y2='" + Y(1) + "' stroke='var(--border)' stroke-dasharray='2 3'/>";
+        svg += "<text x='" + (W - pad - 2) + "' y='" + (Y(1) - 3) + "' font-size='9' text-anchor='end' fill='var(--muted)' font-family='sans-serif'>100% (no compression)</text>";
+        svg += curve(raw, "var(--accent)", false);
+        svg += curve(adj, "var(--accent-2)", true);
+        // optimum marker
+        svg += "<line x1='" + X(best) + "' y1='" + pad + "' x2='" + X(best) + "' y2='" + (H - pad) + "' stroke='var(--accent-2)' stroke-dasharray='3 3' opacity='.7'/>";
+        svg += "<circle cx='" + X(best) + "' cy='" + Y(bestv) + "' r='4.5' fill='var(--accent-2)'/>";
+        svg += "<text x='8' y='" + (H / 2) + "' font-size='10' text-anchor='middle' fill='var(--muted)' font-family='sans-serif' transform='rotate(-90 8 " + (H / 2) + ")'>compression rate</text>";
+        svg += "<text x='" + (W / 2) + "' y='" + (H - 6) + "' font-size='10' text-anchor='middle' fill='var(--muted)' font-family='sans-serif'>model size (log10 params)</text>";
+        svg += "<text x='" + X(5) + "' y='" + (H - pad + 14) + "' font-size='9' text-anchor='middle' fill='var(--muted)' font-family='sans-serif'>10⁵</text>";
+        svg += "<text x='" + X(11) + "' y='" + (H - pad + 14) + "' font-size='9' text-anchor='middle' fill='var(--muted)' font-family='sans-serif'>10¹¹</text>";
+        svg += "<text x='" + (pad + 6) + "' y='" + (pad + 14) + "' font-size='10' fill='var(--accent)' font-family='sans-serif'>raw</text>";
+        svg += "<text x='" + (pad + 6) + "' y='" + (pad + 28) + "' font-size='10' fill='var(--accent-2)' font-family='sans-serif'>adjusted (raw + model bits)</text>";
+        svg += "</svg>";
+        out.innerHTML = svg +
+          "<div style='font-family:var(--sans);font-size:.85rem;margin-top:4px'>MDL-optimal model: about <b>10<sup>" + best.toFixed(1) + "</sup></b> params, adjusted rate <b>" + (bestv * 100).toFixed(1) + "%</b>. Raw rate keeps falling; the optimum moves right as the dataset grows.</div>";
+      }
+      Dsel.onchange = render; render();
+    })();
+  </script>
+</body>
+</html>

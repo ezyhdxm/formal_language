@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>0.8 Compression, prediction &amp; information</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "foundations/08-compression-and-information";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part 0 · Foundations</span>
+    <h1>0.8 Compression, prediction &amp; information</h1>
+    <p class="lead">The last foundation chapter changes lens entirely. Forget machines and circuits for a moment: a language model is a <em>predictor</em>, and every predictor is secretly a <em>compressor</em>. This single equivalence ties together training loss, generalization, and the formal-language structure of the earlier chapters, and it is the backbone of Part III.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites &amp; where this sits</div>
+      <div class="chips">
+        <a class="chip" href="01-what-is-a-formal-language.html">0.1 Languages</a>
+        <a class="chip" href="06-circuit-complexity.html">0.6 Description size</a>
+      </div>
+      <p style="margin:.6em 0 0">Earlier chapters asked "what can a model represent?" This one asks "what should it learn, and why does that generalize?" Hover any <span class="term" data-tip="Underlined terms show a short definition on hover or keyboard focus.">underlined term</span> for a reminder.</p>
+    </div>
+
+    <h2>Surprise, and the cost of being surprised</h2>
+    <p>Suppose the next symbol is drawn from a distribution \(p\). Information theory measures the <strong>surprise</strong> of seeing outcome \(x\) as \(-\log_2 p(x)\) bits: a near-certain event (\(p \approx 1\)) carries almost no information; a rare one carries a lot. The expected surprise is the <span class="term" data-term="entropy">Shannon entropy</span></p>
+    <p style="text-align:center">\[ H(p) = -\sum_x p(x)\,\log_2 p(x) \quad\text{bits.} \]</p>
+    <p>Shannon's source coding theorem says \(H(p)\) is the <em>best possible</em> average number of bits per symbol any lossless code can achieve. A fair coin needs 1 bit; a biased coin with \(p(\text{heads})=0.9\) needs only \(\approx 0.47\) bits, because you can spend few bits on the common outcome. Try it:</p>
+
+    <div class="widget" id="ent">
+      <div class="wtitle">🎲 Entropy of a biased coin</div>
+      <div class="whelp">Slide the probability of heads. Entropy peaks at p = 0.5 (1 bit, maximally unpredictable) and falls to 0 at the extremes (no surprise, nothing to encode).</div>
+      <div class="controls">
+        <input id="entP" type="range" min="1" max="99" value="90" style="width:240px">
+        <span id="entLbl" style="font-family:var(--mono)"></span>
+      </div>
+      <div id="entBar" class="svg-wrap"></div>
+    </div>
+
+    <h2>Cross-entropy <em>is</em> the language-model loss</h2>
+    <p>A model rarely knows the true \(p\). It uses an estimate \(q\). If you build a code that is optimal for \(q\) but the data really comes from \(p\), your average code length is the <span class="term" data-term="cross-entropy">cross-entropy</span></p>
+    <p style="text-align:center">\[ H(p,q) = -\sum_x p(x)\,\log_2 q(x) = H(p) + \underbrace{D_{\mathrm{KL}}(p\,\|\,q)}_{\ge 0}. \]</p>
+    <p>The gap above \(H(p)\) is the <span class="term" data-term="KL divergence">KL divergence</span>, the wasted bits from believing \(q\) instead of \(p\); it is zero only when \(q=p\). Now look at how a language model is trained: minimize the average \(-\log q(x_t \mid x_{<t})\) over the corpus. <strong>That objective is the cross-entropy.</strong> Training a language model to predict the next token <em>is</em> training it to encode text in as few bits as possible. The familiar <span class="term" data-term="perplexity">perplexity</span> is just \(2^{H(p,q)}\) (in bits), the effective number of choices the model still feels unsure among.</p>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Proposition <span class="mb-name">(prediction ⇄ compression, made exact)</span></div>
+      <p>Given any next-symbol predictor \(q\), <span class="term" data-term="arithmetic coding">arithmetic coding</span> turns it into a lossless compressor whose code length for a sequence is \(\approx -\sum_t \log_2 q(x_t \mid x_{<t})\) bits, and the process is invertible. So a sequence model and a compressor are the <em>same object</em>: the compressed size of a corpus equals the model's summed log-loss (up to a constant). A better predictor is, literally and exactly, a better compressor.</p>
+    </div>
+
+    <h2>Watch a predictor compress</h2>
+    <p>Arithmetic coding works by repeatedly narrowing an interval \([\text{lo},\text{hi})\): each symbol shrinks it in proportion to the symbol's predicted probability. The final interval's width is \(\prod_t q(x_t)\), and you need about \(-\log_2(\text{width})\) bits to name a point inside it. Step through a string under a fixed model and watch the interval, and the bit count, grow.</p>
+    <div class="widget" id="ac">
+      <div class="wtitle">📦 Arithmetic coding, one interval at a time</div>
+      <div class="whelp">Model: P(a)=0.7, P(b)=0.3. Each symbol narrows [lo,hi). Code length ≈ −log₂(width). Confident predictions (a) cost few bits; surprising ones (b) cost more.</div>
+      <div class="controls">
+        <input id="acIn" type="text" value="aaaba" size="18" aria-label="string over a and b">
+      </div>
+      <div id="acOut"></div>
+    </div>
+
+    <h2>The ideal limit: Kolmogorov complexity</h2>
+    <p>Entropy assumes a probability model. The deepest notion drops that assumption. The <span class="term" data-term="Kolmogorov complexity">Kolmogorov complexity</span> \(K(x)\) is the length of the <em>shortest program</em> (for a fixed universal machine, see <a href="05-turing-machines.html">0.5</a>) that outputs \(x\) and halts. A string with structure ("a million a's") has tiny \(K\); a truly random string has \(K\) about its own length, it is incompressible. The invariance theorem says \(K\) depends on the choice of machine only up to an additive constant.</p>
+    <div class="callout warn">
+      <div class="ct">⚠ \(K\) is uncomputable, and that is the point</div>
+      <p>No algorithm computes \(K(x)\) for all \(x\) (it would let you solve the halting problem of <a href="05-turing-machines.html">0.5</a>). Practical compressors, and trained models, are computable <em>upper bounds</em>: every code length they achieve is an over-estimate of \(K\). "Find more structure" and "get closer to \(K\)" are the same pursuit, asymptotically out of reach but always approachable.</p>
+    </div>
+
+    <h2>Why compression explains generalization: MDL</h2>
+    <p>This is where the chapter pays back the rest of Part 0. The <span class="term" data-term="minimum description length">Minimum Description Length</span> principle says: among hypotheses, pick the one minimizing</p>
+    <p style="text-align:center">\[ \underbrace{L(\text{model})}_{\text{bits to describe it}} + \underbrace{L(\text{data} \mid \text{model})}_{\text{bits to encode data with it}}. \]</p>
+    <p>This two-part code is a precise <span class="term" data-term="Occam's razor">Occam's razor</span>: a model is only worth its complexity if it buys back more than that in compressed data. It directly explains the inductive biases we saw earlier:</p>
+    <ul>
+      <li><strong>Simple grammars generalize.</strong> A regular language with a tiny automaton, or a context-free language with a short grammar, has a short model description, so MDL prefers it and it generalizes from few examples. The formal-language structure of chapters 0.2-0.4 is exactly "short description length."</li>
+      <li><strong>Short programs length-generalize.</strong> A task with a short <span class="term" data-term="C-RASP">C-RASP</span>/RASP-L program (<a href="07-logic-descriptive-complexity.html">0.7</a>) is compressible, and Zhou et al. (2024) find these are the tasks transformers extrapolate on (<a href="../part2/f2-length-generalization.html">F.2</a>). "Compresses well" and "generalizes" are two views of one thing.</li>
+      <li><strong>Good priors can be installed.</strong> Hu et al. (2025) pre-pretrain on a hierarchical formal language (\(k\)-Shuffle Dyck) and cut a 1B model's token budget 33% (<a href="04-counter-and-dyck.html">0.4</a>); in MDL terms, they hand the model a short, well-matched code before it ever sees text.</li>
+    </ul>
+
+    <h2>Compression is the third ruler</h2>
+    <p>So far this chapter has argued "good predictor = good compressor." The question this book actually cares about is the next one: what does any of that have to do with <em>formal languages</em>, with the automata and grammars of §0.2-0.4? The bridge is shorter than it looks, and it rests on a single observation: <strong>a compressor's entire job is to predict what comes next, and a recognizer already tells you what <em>can</em> come next.</strong></p>
+
+    <p>Read a string left to right with an online recognizer for a language \(L\). After each prefix \(u\), the recognizer knows the <strong>set of symbols that may legally follow</strong>: those \(a\) for which \(ua\) is still the prefix of some string in \(L\). For a DFA this set is immediate, it is just "which transitions leave the state I am in." A compressor needs a probability for every possible next symbol, and the recognizer has handed it the hardest part for free, the <em>support</em>: legal symbols may carry probability, impossible ones get zero. Knowing the language is therefore already most of a code, one that never spends a single bit on a continuation the grammar forbids.</p>
+
+    <p>Make that quantitative. Spend no bits on impossible symbols, and, lacking any finer statistics, split the probability evenly across the legal ones at each step. Then the code length of a string telescopes into a count:</p>
+    <p style="text-align:center">\[ \mathrm{bits}(w) \;\approx\; \log_2 \#\{\, v \in L : |v| = n \,\}, \qquad n = |w|. \]</p>
+    <p>The bits needed to pin down a string are the logarithm of <em>how many strings of that length the language even contains</em>. So "how compressible is \(L\)?" is the very same question as "how fast does \(L\) grow with length?", and that growth rate is exactly what a language's Chomsky rung governs. Structure is the absence of choice, and the absence of choice is what shortens the code.</p>
+
+    <div class="mathblock ex">
+      <div class="mb-h">Example <span class="mb-name">(the constraint <em>is</em> the compression)</span></div>
+      <ul>
+        <li><strong>\(\{a^n b^n\}\).</strong> There is exactly <em>one</em> legal string of each length \(2n\) (and none of odd length), so \(\#\{v\in L:|v|=2n\}=1\) and \(\log_2 1 = 0\) bits of choice about the symbols. The whole string is fixed by the single number \(n\), costing only \(\approx \log_2 n\) bits, against \(2n\) bits for a naive one-bit-per-symbol code. The grammar collapses a linear string to a logarithmic code.</li>
+        <li><strong>\((0\mid 1)^{*}\).</strong> Every string is legal, so \(\#=2^{\,n}\) and \(\log_2 2^{\,n} = n\) bits: nothing to save. A language that constrains nothing is incompressible by definition.</li>
+        <li><strong>A regular language in between.</strong> When a DFA forbids some transitions, the number of legal length-\(n\) strings grows like \(\lambda^{n}\), where \(\lambda\) is the largest eigenvalue of its (legal-)transition matrix, so the code is \(\approx n\log_2\lambda\) bits. The more the automaton rules out, the smaller \(\lambda\) and the shorter the code, with \(\log_2\lambda\) sliding from \(0\) (a single string, total structure) up to \(\log_2|\Sigma|\) (no structure at all).</li>
+      </ul>
+    </div>
+
+    <p>Real text is of course not uniform over the legal strings, some are far likelier than others, but the upgrade is immediate. Replace each recognizer by its <em>weighted</em> version, a <span class="term" data-tip="An automaton whose transitions carry probabilities, so it assigns each string a probability instead of a yes/no membership bit.">probabilistic automaton</span> or a probabilistic grammar, and "is this legal?" becomes "how probable is this?", which is precisely the distribution an arithmetic coder consumes. A <em>language</em> is a \(0/1\) membership function on \(\Sigma^*\); a <em>compressor</em> is its probabilistic shadow, a distribution over \(\Sigma^*\) with the same support. Recognition and coding are one machine with the output relaxed from a bit to a number, and the even-split coder above is just the special case where every legal string is equally likely.</p>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(each rung of the hierarchy is a compression scheme)</span></div>
+      <p>The correspondence is rung by rung, and each pairing is a theorem, not an analogy:</p>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Chomsky rung</th><th>Matching compressor</th><th>Optimality fact</th></tr></thead>
+          <tbody>
+            <tr><td>Regular / finite-state</td><td><span class="term" data-tip="Compressors driven by a finite automaton, the encoder's only memory is a bounded state.">finite-state compressors</span> (LZ78)</td><td>Ziv–Lempel (1978): LZ78 asymptotically matches the best finite-state compressor of any individual sequence.</td></tr>
+            <tr><td>Context-free</td><td><span class="term" data-tip="A context-free grammar that derives exactly one string; the grammar IS the compressed file. Also called a straight-line program (SLP).">grammar-based compression</span> (SLPs, LZ77)</td><td>The smallest grammar generating a string is its grammar complexity; finding it is NP-hard, and LZ77 approximates it within a log factor (Rytter 2003; Charikar et al. 2005).</td></tr>
+            <tr><td>Recursively enumerable / Turing</td><td>shortest program</td><td><span class="term" data-term="Kolmogorov complexity">Kolmogorov complexity</span> \(K(x)\): the ultimate limit, uncomputable, that all the above upper-bound.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>So compression is a <strong>third ruler</strong> alongside the two of <a href="03-chomsky-hierarchy.html">§0.3</a>. The Chomsky ladder grades a pattern by the <em>memory</em> needed to recognize it; the circuit ladder by its <em>parallel depth</em>; and compression grades it by its <em>description length</em> under a given machine class. They line up because they are three measurements of one quantity, structure. A pattern a finite automaton can capture is exactly one a finite-state coder can compress to its entropy rate; a pattern needing a stack is one whose tightest code is a grammar.</p>
+    </div>
+
+    <p>The dynamic-programming thread of <a href="03-chomsky-hierarchy.html">§0.3</a> reappears here too: turning a model into bits with an arithmetic coder is a left-to-right scan (a one-dimensional DP over prefixes), and finding the optimal <em>grammar</em> parse for grammar-based compression is the same span DP as CYK. Recognition, dynamic programming, and compression are one backbone seen from three sides.</p>
+
+    <h2>The ideal predictor: Solomonoff induction</h2>
+    <p>Push MDL to its logical extreme and you get <span class="term" data-term="Solomonoff induction">Solomonoff induction</span>: predict the next symbol by averaging the predictions of <em>every</em> program, each weighted by \(2^{-(\text{program length})}\). This universal mixture is provably the optimal predictor (its excess loss over the true generator is bounded), and, like \(K\), uncomputable. It is the formal north star behind the slogan "prediction = compression = intelligence": the best way to predict is to find the shortest program that explains the data so far.</p>
+
+    <h2>From slogan to measurement</h2>
+    <p>The compression view is not just philosophy; it is measured:</p>
+    <ul>
+      <li><strong>Language modeling <em>is</em> compression.</strong> Delétang et al. (2024) run a pretrained LLM as the model inside an arithmetic coder and show it compresses not only text but also images and audio better than the specialist codecs PNG and FLAC (Chinchilla 70B), a direct demonstration of the equivalence above (<a href="../part3/31-language-modeling-is-compression.html">3.1</a>).</li>
+      <li><strong>Compression tracks "intelligence."</strong> Huang et al. (2024) find a model's compression rate on raw corpora correlates almost <em>linearly</em> with its downstream benchmark scores, turning the slogan into a usable proxy (<a href="../part3/32-compression-is-intelligence.html">3.2</a>).</li>
+    </ul>
+
+    <div class="callout tip">
+      <div class="ct">The one-line takeaway</div>
+      <p>Next-token cross-entropy is code length; minimizing it is lossless compression; the shortest description that fits the data is also the one that generalizes. Everything earlier in Part 0, regular vs. hierarchical structure, short circuits, short logical/C-RASP programs, is a statement about <em>how compressible</em> a pattern is.</p>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Entropy as optimal code length; cross-entropy as the LM loss and its perplexity reading; the exact prediction⇄compression equivalence via arithmetic coding; Kolmogorov complexity as the uncomputable ideal that compressors upper-bound; MDL as a formal Occam's razor linking short descriptions to generalization (and to the formal-language priors of 0.2-0.4, 0.7); that compression is a <em>third ruler</em>, each Chomsky rung pairing with a compression scheme (finite-state with LZ, context-free with grammar-based codes, Turing with Kolmogorov); Solomonoff induction as the ideal predictor; and the empirical results (Delétang, Huang) that make "compression = intelligence" measurable. That closes Part 0, the rest of the book reads the papers these eight chapters were built to support.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      // ---- entropy widget ----
+      var slider = document.getElementById("entP");
+      var lbl = document.getElementById("entLbl");
+      var bar = document.getElementById("entBar");
+      function H2(p) { if (p <= 0 || p >= 1) return 0; return -(p * Math.log2(p) + (1 - p) * Math.log2(1 - p)); }
+      function renderEnt() {
+        var p = slider.value / 100, h = H2(p);
+        lbl.textContent = "P(heads) = " + p.toFixed(2) + "  →  H = " + h.toFixed(3) + " bits";
+        var W = 460, Hgt = 120, pad = 28, base = Hgt - pad;
+        var svgns = "http://www.w3.org/2000/svg";
+        var s = document.createElementNS(svgns, "svg");
+        s.setAttribute("viewBox", "0 0 " + W + " " + Hgt); s.setAttribute("width", Math.min(W, 600));
+        // curve of H(p)
+        var pts = [];
+        for (var i = 1; i < 100; i++) { var x = pad + (i / 100) * (W - 2 * pad); var y = base - H2(i / 100) * (base - pad); pts.push(x.toFixed(1) + "," + y.toFixed(1)); }
+        var pl = document.createElementNS(svgns, "polyline");
+        pl.setAttribute("points", pts.join(" ")); pl.setAttribute("fill", "none");
+        pl.setAttribute("stroke", "var(--border)"); pl.setAttribute("stroke-width", "1.5");
+        s.appendChild(pl);
+        // marker
+        var mx = pad + p * (W - 2 * pad), my = base - h * (base - pad);
+        var c = document.createElementNS(svgns, "circle");
+        c.setAttribute("cx", mx); c.setAttribute("cy", my); c.setAttribute("r", "5"); c.setAttribute("fill", "var(--accent)");
+        s.appendChild(c);
+        var ln = document.createElementNS(svgns, "line");
+        ln.setAttribute("x1", mx); ln.setAttribute("y1", base); ln.setAttribute("x2", mx); ln.setAttribute("y2", my);
+        ln.setAttribute("stroke", "var(--accent)"); ln.setAttribute("stroke-dasharray", "3 3"); s.appendChild(ln);
+        bar.innerHTML = ""; bar.appendChild(s);
+      }
+      slider.oninput = renderEnt; renderEnt();
+
+      // ---- arithmetic coding widget ----
+      var acIn = document.getElementById("acIn");
+      var acOut = document.getElementById("acOut");
+      var P = { a: 0.7, b: 0.3 };
+      function renderAC() {
+        var s = (acIn.value || "").replace(/[^ab]/g, "");
+        var lo = 0, hi = 1, rows = [];
+        rows.push("<tr><td colspan='4' style='padding:4px 10px;font-family:var(--mono);font-size:.82rem;color:var(--text-soft)'>start: [0, 1), width 1</td></tr>");
+        for (var i = 0; i < s.length; i++) {
+          var ch = s[i], w = hi - lo;
+          if (ch === "a") { hi = lo + w * P.a; }
+          else { lo = lo + w * P.a; }
+          var nw = hi - lo, bits = -Math.log2(nw);
+          rows.push("<tr>" +
+            "<td style='padding:4px 10px;font-family:var(--mono)'>" + (i + 1) + ". '" + ch + "'</td>" +
+            "<td style='padding:4px 10px;font-family:var(--mono);font-size:.82rem'>[" + lo.toFixed(5) + ", " + hi.toFixed(5) + ")</td>" +
+            "<td style='padding:4px 10px;font-family:var(--mono);font-size:.82rem'>width " + nw.toExponential(2) + "</td>" +
+            "<td style='padding:4px 10px;font-family:var(--mono);font-size:.82rem'>" + bits.toFixed(2) + " bits</td>" +
+            "</tr>");
+        }
+        var total = -Math.log2(hi - lo) || 0;
+        acOut.innerHTML = "<table style='border-collapse:collapse;width:100%'>" + rows.join("") + "</table>" +
+          "<p style='font-family:var(--sans);font-size:.9rem;margin-top:10px'>Total code length ≈ <b>" + total.toFixed(2) + " bits</b> for " + s.length +
+          " symbols (" + (s.length ? (total / s.length).toFixed(2) : "0") + " bits/symbol). A naive 1-bit-per-symbol code would use " + s.length + " bits.</p>";
+      }
+      acIn.oninput = renderAC; renderAC();
+    })();
+  </script>
+</body>
+</html>

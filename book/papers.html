@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paper library, Languages, Machines &amp; Learners</title>
+  <link rel="stylesheet" href="assets/css/book.css">
+  <script>window.PAGE_ID = "papers";</script>
+</head>
+<body>
+  <main class="content article wide">
+    <span class="kicker">Source material</span>
+    <h1>Paper library</h1>
+    <p class="lead">Every paper this book is built on, grouped by research thread. Click <em>arXiv</em> for the canonical page.</p>
+
+    <div class="callout prereq">
+      <div class="ct">📖 Foundational textbook</div>
+      <p id="textbook"></p>
+    </div>
+
+    <div class="filterbar">
+      <input type="text" id="paperSearch" placeholder="Search title, author, tag…">
+      <span id="threadBtns"></span>
+    </div>
+    <div class="grid" id="paperGrid"></div>
+  </main>
+
+  <script src="assets/data/toc.js"></script>
+  <script src="assets/data/papers.js"></script>
+  <script src="assets/js/widgets.js"></script>
+  <script src="assets/js/book.js"></script>
+  <script>
+    (function () {
+      var papers = window.PAPERS || [];
+      var grid = document.getElementById("paperGrid");
+      var search = document.getElementById("paperSearch");
+      var threadBox = document.getElementById("threadBtns");
+
+      // textbook line
+      if (window.TEXTBOOK) {
+        var t = window.TEXTBOOK;
+        document.getElementById("textbook").innerHTML =
+          "<strong>" + t.title + "</strong>, " + t.authors + " (" + t.year + ", " + t.venue + "). " +
+          t.blurb;
+      }
+
+      var threads = []; papers.forEach(function (p) { if (threads.indexOf(p.thread) === -1) threads.push(p.thread); });
+      threads.sort();
+      var activeThread = null;
+      var allBtn = mkBtn("All", null, true); threadBox.appendChild(allBtn);
+      threads.forEach(function (th) { threadBox.appendChild(mkBtn(th, th, false)); });
+
+      function mkBtn(label, val, on) {
+        var b = document.createElement("span");
+        b.className = "pill thread-btn" + (on ? " active" : "");
+        b.textContent = label;
+        b.onclick = function () {
+          activeThread = val;
+          threadBox.querySelectorAll(".thread-btn").forEach(function (x) { x.classList.remove("active"); });
+          b.classList.add("active"); render();
+        };
+        return b;
+      }
+
+      function card(p) {
+        var c = document.createElement("div"); c.className = "card";
+        c.innerHTML =
+          "<div class='row'><span class='pill'>" + p.thread.split(".")[0] + "</span>" +
+          "<span class='tag'>" + p.year + " · " + p.venue + "</span></div>" +
+          "<h3>" + p.title + "</h3>" +
+          "<div class='authors'>" + p.authors + " · <em>" + p.group + "</em></div>" +
+          "<p class='blurb'>" + p.blurb + "</p>" +
+          "<div class='row'>" + p.tags.slice(0, 4).map(function (t) { return "<span class='tag'>" + t + "</span>"; }).join("") + "</div>" +
+          "<div class='row' style='margin-top:6px'>" +
+          "<a class='btn' href='https://arxiv.org/abs/" + p.arxiv + "' target='_blank' rel='noopener'>arXiv " + p.arxiv + "</a>" +
+          "</div>";
+        return c;
+      }
+
+      function render() {
+        var q = (search.value || "").toLowerCase().trim();
+        grid.innerHTML = "";
+        var shown = 0;
+        papers.forEach(function (p) {
+          if (activeThread && p.thread !== activeThread) return;
+          var hay = (p.title + " " + p.authors + " " + p.group + " " + p.tags.join(" ") + " " + p.blurb).toLowerCase();
+          if (q && hay.indexOf(q) === -1) return;
+          grid.appendChild(card(p)); shown++;
+        });
+        if (!shown) grid.innerHTML = "<p style='color:var(--muted)'>No papers match.</p>";
+      }
+      search.addEventListener("input", render);
+      render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3.2 Compression represents intelligence</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part3/32-compression-is-intelligence";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part III · Compression</span>
+    <h1>3.2 Compression represents intelligence</h1>
+    <p class="lead">"Learning to compress well leads to intelligence" was a philosophical claim (Solomonoff, Hutter). Huang et al. test it: across 31 public LLMs, how well a model compresses raw corpora correlates almost <em>linearly</em> with its downstream benchmark scores, turning a slogan into a measurable, contamination-resistant proxy.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2404.09937 · source slug <code>huang_compression_intelligence</code> · Huang, Zhang, Shan &amp; He, COLM 2024 (HKUST / Tencent)</div>
+      <p class="claim">Treating LLMs as data compressors, a model's compression efficiency (bits per character on external text) correlates almost linearly with its average score on benchmarks for knowledge/commonsense, coding and mathematical reasoning. Pearson correlations near 0.95 hold across 31 models from many organizations, so compression efficiency is a reliable, unsupervised evaluation metric.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2404.09937" target="_blank" rel="noopener">arXiv 2404.09937</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/08-compression-and-information.html">0.8 Compression &amp; information</a>
+        <a class="chip" href="31-language-modeling-is-compression.html">3.1 LM is compression</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>The chain "better prediction = better compression = closer to the shortest program = better generalization" runs through <a href="../foundations/08-compression-and-information.html">§0.8</a>, ending at Solomonoff's ideal predictor. But ideal predictors are uncomputable, so the question is empirical: among <em>real</em> models, does compressing better actually mean being more capable? If yes, compression rate is a benchmark you cannot game by memorizing test sets, because it is computed on fresh raw text.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/32-intelligence.png" alt="Scatter plot: average benchmark score versus model compression efficiency (bits per character); points fall on a tight downward line.">
+      <figcaption><span class="figsrc">Figure 1 · Huang, Zhang, Shan &amp; He, COLM 2024 · <a href="https://arxiv.org/abs/2404.09937" target="_blank" rel="noopener">arXiv:2404.09937</a></span> Average benchmark score versus compression efficiency (bits per character; lower BPC = better compression). Across 31 LLMs the relationship is strikingly close to a straight line.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>The intelligence side is operationalized as the average score over 12 benchmarks, grouped into three domains: knowledge and commonsense, coding, and mathematical reasoning. The compression side uses each model as the predictor inside a coder (as in <a href="31-language-modeling-is-compression.html">3.1</a>) and measures <strong>bits per character</strong> on a domain-matched external corpus.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(bits per character, BPC)</span></div>
+      <p>For a corpus of \(N\) characters, \(\textsf{BPC} = \dfrac{1}{N}\sum_t -\log_2 q(x_t\mid x_{<t})\). It is the per-character code length, the compression rate of <a href="31-language-modeling-is-compression.html">3.1</a> normalized by characters rather than tokens, which makes it comparable across models with different tokenizers. Lower BPC means better compression.</p>
+    </div>
+    <p>Crucially, the corpus is chosen to <em>match</em> the benchmark domain (for example, GitHub-like code for the coding benchmarks, recent math text for the math benchmarks), and to be recent enough to limit overlap with training data.</p>
+
+    <h2>3 · The key idea: a near-linear law</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Findings <span class="mb-name">(Huang et al. 2024)</span></div>
+      <ul>
+        <li><strong>Almost linear.</strong> Average benchmark score is an almost linear function of BPC, with Pearson correlations around \(-0.95\) (lower BPC, higher score). The line is tight enough to <em>predict</em> a model's benchmark average from its compression alone.</li>
+        <li><strong>Domain-wise, not just global.</strong> The relation holds within each domain separately when the corpus is matched: code-compression tracks coding ability, math-text compression tracks math reasoning.</li>
+        <li><strong>A usable, clean metric.</strong> Because BPC is computed on raw, fresh corpora, it sidesteps benchmark contamination and prompt-format sensitivity, an unsupervised yardstick that is hard to overfit.</li>
+      </ul>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(this is the third ruler, validated)</span></div>
+      <p>BPC measures how much <em>structure</em> of the corpus the model captured, its position on the descriptional ruler of <a href="../foundations/08-compression-and-information.html">§0.8</a>. The result says that position lines up with capability. In the book's language: a model that better internalizes the grammar and regularities of code or mathematics, encoding them in fewer bits, is exactly the model that scores higher on tasks in that domain. Compression and competence are two readings of captured structure.</p>
+    </div>
+
+    <h3>See it: read a score off the compression line</h3>
+    <p>The relationship is tight enough to invert. Slide a model's bits-per-character and the fitted line predicts its benchmark average; switch domains to see the line track a different ability.</p>
+    <div class="widget" id="lin">
+      <div class="wtitle">📈 Compression efficiency predicts the benchmark</div>
+      <div class="whelp">Illustrative line in the spirit of the paper's near-linear fit (lower BPC ⇒ higher score).</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">domain:
+          <select id="linDom" style="font-family:var(--mono);padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+            <option value="know">knowledge &amp; commonsense</option>
+            <option value="code">coding</option>
+            <option value="math">math reasoning</option>
+          </select>
+        </label>
+        <label style="font-family:var(--sans);font-size:.85rem">BPC:
+          <input id="linB" type="range" min="40" max="110" value="70" style="vertical-align:middle">
+          <span id="linBv" style="font-family:var(--mono)"></span>
+        </label>
+      </div>
+      <div id="linOut" style="margin-top:12px;overflow-x:auto"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Correlation, not causation or proof.</strong> It is an empirical regularity over existing models, not a theorem that any architecture obeys.</li>
+      <li><strong>The corpus must match.</strong> Compression on an unrelated corpus does not predict a given ability; the domain alignment is doing real work.</li>
+      <li><strong>"Intelligence" is a surrogate.</strong> It stands in for average benchmark score, not a complete notion of capability; the line can break for abilities no benchmark covers.</li>
+      <li><strong>Comparable training regimes.</strong> The cleanest fits are among broadly comparable base models; heavy task-specific tuning can move a model off the line.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Rests on 3.1.</strong> The metric is the BPC of <a href="31-language-modeling-is-compression.html">3.1</a>; this chapter shows it tracks capability.</li>
+      <li><strong>Back to the ideal.</strong> It is the empirical shadow of the Solomonoff/MDL story in <a href="../foundations/08-compression-and-information.html">§0.8</a>: shorter codes, better induction.</li>
+      <li><strong>Why it should generalize.</strong> The mechanism, shortest description = best extrapolation, is <a href="33-mdl-inductive-bias.html">3.3</a>.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That across 31 LLMs, compression efficiency (bits per character on a domain-matched corpus) correlates almost linearly with average benchmark score, within knowledge, coding and math alike. So compression is a label-free, contamination-resistant proxy for capability, and the philosophical "compression = intelligence" becomes a measurable line, the third ruler validated against competence.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var dom = document.getElementById("linDom"), B = document.getElementById("linB"),
+          Bv = document.getElementById("linBv"), out = document.getElementById("linOut");
+      // illustrative per-domain linear fits: score = a - b*BPC  (BPC in 0.40..1.10)
+      var fits = {
+        know: { a: 118, b: 95, pts: [[0.95, 28], [0.82, 41], [0.74, 49], [0.66, 56], [0.58, 63], [0.50, 72]] },
+        code: { a: 105, b: 92, pts: [[1.02, 12], [0.90, 22], [0.80, 31], [0.70, 41], [0.60, 50], [0.48, 61]] },
+        math: { a: 100, b: 90, pts: [[1.05, 8], [0.92, 18], [0.82, 26], [0.72, 35], [0.62, 44], [0.50, 56]] }
+      };
+      function render() {
+        var f = fits[dom.value], bpc = (+B.value) / 100; Bv.textContent = bpc.toFixed(2);
+        function score(x) { return Math.max(0, Math.min(100, f.a - f.b * x)); }
+        var W = 460, H = 240, pad = 42, xlo = 0.40, xhi = 1.10;
+        function X(x) { return pad + (x - xlo) / (xhi - xlo) * (W - 2 * pad); }
+        function Y(s) { return H - pad - s / 100 * (H - 2 * pad); }
+        var svg = "<svg width='100%' viewBox='0 0 " + W + " " + H + "' style='max-width:520px'>";
+        svg += "<rect x='" + pad + "' y='" + pad + "' width='" + (W - 2 * pad) + "' height='" + (H - 2 * pad) + "' fill='none' stroke='var(--border)'/>";
+        // regression line
+        svg += "<line x1='" + X(xlo) + "' y1='" + Y(score(xlo)) + "' x2='" + X(xhi) + "' y2='" + Y(score(xhi)) + "' stroke='var(--accent)' stroke-width='2'/>";
+        // scatter points
+        f.pts.forEach(function (p) { svg += "<circle cx='" + X(p[0]) + "' cy='" + Y(p[1]) + "' r='4' fill='var(--accent-2)' opacity='.85'/>"; });
+        // query
+        svg += "<line x1='" + X(bpc) + "' y1='" + pad + "' x2='" + X(bpc) + "' y2='" + (H - pad) + "' stroke='var(--muted)' stroke-dasharray='3 3'/>";
+        svg += "<circle cx='" + X(bpc) + "' cy='" + Y(score(bpc)) + "' r='6' fill='var(--accent)' stroke='#fff' stroke-width='1.5'/>";
+        svg += "<text x='8' y='" + (H / 2) + "' font-size='10' text-anchor='middle' fill='var(--muted)' font-family='sans-serif' transform='rotate(-90 8 " + (H / 2) + ")'>benchmark score</text>";
+        svg += "<text x='" + (W / 2) + "' y='" + (H - 6) + "' font-size='10' text-anchor='middle' fill='var(--muted)' font-family='sans-serif'>bits per character (lower = better compression)</text>";
+        svg += "</svg>";
+        out.innerHTML = svg +
+          "<div style='font-family:var(--sans);font-size:.9rem;margin-top:4px'>At BPC = <b>" + bpc.toFixed(2) + "</b>, the line predicts a benchmark score of <b>" + score(bpc).toFixed(0) + "</b>. Lower BPC, better compression, higher predicted capability.</div>";
+      }
+      dom.onchange = render; B.oninput = render; render();
+    })();
+  </script>
+</body>
+</html>

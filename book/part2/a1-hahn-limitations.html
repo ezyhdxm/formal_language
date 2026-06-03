@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A.1 Hahn's impossibility results</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/a1-hahn-limitations";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread A</span>
+    <h1>A.1 Hahn's impossibility results</h1>
+    <p class="lead">The first theoretical limits on self-attention. Hahn proves that a transformer of fixed size cannot recognize two of the simplest formal languages, PARITY and 2-Dyck, across all input lengths. Both arguments turn on the same weakness: attention averages, and an average is too smooth to track a quantity that one bit can flip.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:1906.06755 · source slug <code>hahn_theoretical_limitations</code> · Hahn, TACL 2020</div>
+      <p class="claim">No fixed-size transformer built entirely on self-attention can recognize PARITY or 2-Dyck at every input length: hard attention fails by a combinatorial restriction argument, soft attention fails because a single input bit can change the output by only \(O(1/n)\).</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/1906.06755" target="_blank" rel="noopener">arXiv 1906.06755</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/02-regular-languages-and-automata.html">0.2 Automata</a>
+        <a class="chip" href="../foundations/04-counter-and-dyck.html">0.4 Counter &amp; Dyck</a>
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuits (switching lemma)</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Two tiny languages stand in for huge classes. <strong>PARITY</strong> (is the number of 1s even?) is, in Hahn's words, the simplest <em>periodic</em>, that is non-counter-free, regular language; if a model cannot compute it, it cannot recognize essentially any regular language whose structure is not aperiodic. <strong>2-Dyck</strong> (correctly nested brackets of two kinds) is the canonical context-free language: by the Chomsky-Schützenberger theorem, every context-free language is a homomorphic image of a Dyck variant intersected with a regular language. So a limit on these two is a limit on broad swaths of the Chomsky hierarchy (<a href="../foundations/03-chomsky-hierarchy.html">0.3</a>).</p>
+    <div class="mathblock ex">
+      <div class="mb-h">Example <span class="mb-name">(what the strings look like)</span></div>
+      <p><strong>PARITY:</strong> <code>1011</code> has three 1s, so it is <em>rejected</em> (odd); <code>110101</code> has four, so it is <em>accepted</em> (even); the empty string is accepted. <strong>2-Dyck:</strong> <code>([])</code> and <code>()[]</code> are accepted (every bracket closes correctly), while <code>([)]</code> (crossed) and <code>(]</code> (mismatched) are rejected. Flipping a single symbol, e.g. <code>1011</code>&rarr;<code>1010</code> or <code>([])</code>&rarr;<code>([](</code>, changes the verdict, which is exactly the sensitivity the proofs exploit.</p>
+    </div>
+    <p>This was the first paper to prove that pure self-attention has hard expressive limits, and it set the template the whole of Thread A follows: state the architecture precisely, then exhibit inputs the architecture must get wrong.</p>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>A transformer recognizes a language by classification: feed the string, read a label (in / out) off the final position after the end-of-sequence symbol (<a href="../part1/12-the-transformer-precisely.html">1.2</a>). The crucial quantifier is <strong>uniformity over length</strong>: one fixed network, with a fixed number of layers, heads, and parameters, must be correct on inputs of <em>every</em> length \(n\). Hahn studies two attention regimes:</p>
+    <ul>
+      <li><strong>Hard attention.</strong> Each head puts all its weight on the single highest-scoring position (ties broken by, say, leftmost). This is the idealization of the observation that trained heads often concentrate sharply.</li>
+      <li><strong>Soft attention.</strong> The usual softmax over scores, with smooth (Lipschitz) activations, as in real implementations.</li>
+    </ul>
+    <p>The two regimes need different proofs, and the hard-attention result is the stronger of the two: it makes no assumption about activation functions or parameter norms.</p>
+
+    <div class="callout">
+      <div class="ct">★ How can one fixed network read every length?</div>
+      <p>This is the crux of the setup, and the usual source of confusion. <strong>The input length is not fixed</strong>: the theorem ranges over <em>all</em> lengths \(n\). <strong>The transformer is not grown with \(n\) either</strong>: a single parameter set \(\theta\), with a fixed number of layers, heads, and a fixed width, must handle every length. The two reconcile because a transformer's operations are inherently <em>length-polymorphic</em>, the same weights apply no matter how many positions are present:</p>
+      <ul>
+        <li>The token embedding and the position-wise feed-forward apply weight matrices <em>independently at each position</em>, reusing the same matrices everywhere.</li>
+        <li>A self-attention head's \(W_Q, W_K, W_V\) also act per position; the attention step then takes a softmax over <em>however many</em> positions exist. Feed in \(n\) vectors, get \(n\) out, with the same matrices for any \(n\).</li>
+        <li>Position information comes from a fixed <em>function</em> of the index (e.g. the sinusoidal encoding), defined for all \(n\) and adding no parameters.</li>
+      </ul>
+      <p>So what grows with \(n\) is only the <em>amount of computation</em> (more positions to process, and \(O(n^2)\) attention work), never the model's size or depth. "Fixed size" means a fixed <em>description</em>, the parameters and layers, exactly as a single DFA has a fixed state set yet reads strings of any length. The regime the theorem <em>rules out</em> is the opposite one: a circuit <em>family</em> with a different, ever-larger network per length (layers, heads, or precision growing with \(n\)), which <em>can</em> compute PARITY (<a href="a2-hard-attention-ac0.html">A.2</a>, <a href="a3-saturated-tc0.html">A.3</a>). The entire bite of the result is that finite, length-independent resources cannot.</p>
+    </div>
+
+    <h2>3 · The key idea</h2>
+    <p>Both proofs share one slogan: <em>PARITY and 2-Dyck are maximally sensitive, every bit matters, but self-attention cannot keep every bit in focus.</em> They differ in how they cash that out.</p>
+
+    <h3>Hard attention: capture the attention, then flip an ignored bit</h3>
+    <p>The hard-attention argument is combinatorial and borrows directly from the circuit-complexity playbook (the Furst-Saxe-Sipser restriction method behind \(\mathsf{AC}^0\) lower bounds, <a href="../foundations/06-circuit-complexity.html">0.6</a>).</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(input restriction)</span></div>
+      <p>A restriction \(\rho\) fixes some input positions to concrete bits and leaves the rest free (marked \(*\)). Applying \(\rho\) to a transformer hard-wires those positions, so the network's output depends only on the still-free symbols. Restrictions are the same tool used to prove parity is not in \(\mathsf{AC}^0\).</p>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Hahn 2020, hard attention)</span></div>
+      <p>For any fixed hard-attention transformer there is a length \(n\) and inputs of that length the network classifies incorrectly for PARITY (and likewise for 2-Dyck). No fixed-size hard-attention transformer recognizes either language at all lengths; you would need the number of layers or heads to grow with \(n\).</p>
+    </div>
+    <p>The mechanism (Hahn's Figure 1): by fixing a <em>small</em> fraction of the symbols in a chosen way, you can "capture" each head so that it attends into the fixed region and therefore ignores almost all of the still-free positions. But now flip one of those ignored free bits. PARITY's answer flips; the transformer's output cannot, because that bit reaches no head. So the network is forced to misclassify one of the two inputs. The same restriction idea breaks 2-Dyck, where a single bracket flip turns a balanced string unbalanced.</p>
+
+    <figure class="paper-figure">
+      <img src="../assets/figures/a1-restriction.png" alt="Four-panel diagram showing how fixing a few input symbols redirects attention and lets layers be removed one by one.">
+      <figcaption><span class="figsrc">Figure 1 · Hahn, TACL 2020 · <a href="https://arxiv.org/abs/1906.06755" target="_blank" rel="noopener">arXiv:1906.06755</a></span> The restriction argument: fixing a small set of inputs (yellow) "attracts" each layer's attention to a few positions, so layer by layer the network can be reduced until it provably ignores most of the input, which it cannot afford to do for PARITY.</figcaption>
+    </figure>
+
+    <h3>Soft attention: averages are too smooth</h3>
+    <p>Softmax never fully ignores a position, so the restriction trick does not apply directly. Instead Hahn bounds how much any single bit can move the output.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Hahn 2020, soft attention, informal)</span></div>
+      <p>For a fixed soft-attention transformer with smooth activations, changing one input symbol changes the output at any other position by only \(O(1/n)\). Consequently the network cannot recognize PARITY or 2-Dyck with confidence bounded away from chance as \(n\) grows: its accuracy (or cross-entropy) on these languages degrades toward random guessing on long inputs.</p>
+    </div>
+    <p>Why \(1/n\)? A soft-attention head forms a weighted average over all \(n\) positions. When the weights are not pathologically concentrated, each position carries weight on the order of \(1/n\), so perturbing one symbol perturbs the averaged head output on the order of \(1/n\). Stack a fixed number of such Lipschitz layers and the single-bit influence stays \(O(1/n)\). PARITY needs the output to swing fully (from "even" to "odd") when any one bit flips; an \(O(1/n)\) swing cannot do that uniformly in \(n\).</p>
+
+    <h3>See it: the average can't feel one bit, but parity can</h3>
+    <p>Below is a string of \(\pm 1\) symbols. The bar tracks the <em>mean</em> (a stand-in for what a near-uniform soft-attention head computes) and the <em>parity</em> (the product). Flip any single symbol: parity flips completely, while the mean moves by only \(2/n\). Grow \(n\) and watch that single-bit influence shrink toward zero.</p>
+    <div class="widget" id="dil">
+      <div class="wtitle">⚖️ Single-bit influence: mean vs. parity</div>
+      <div class="whelp">Click a cell to flip it. \(\Delta\text{mean}=2/n\to 0\); \(\Delta\text{parity}\) is always a full flip. Use the slider to change the length \(n\).</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">n = <span id="dilN">16</span>
+          <input id="dilRange" type="range" min="5" max="40" value="16" style="vertical-align:middle">
+        </label>
+        <button id="dilRand" class="primary">Randomize</button>
+      </div>
+      <div id="dilCells" style="margin:10px 0"></div>
+      <div id="dilOut"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>It is about all lengths, not any fixed length.</strong> For inputs up to some bounded length a transformer can of course memorize PARITY. The impossibility is about a single network generalizing to arbitrarily long inputs.</li>
+      <li><strong>Growing the model escapes it.</strong> The barrier assumes fixed size. Letting layers, heads, or precision grow with \(n\) sidesteps the theorem.</li>
+      <li><strong>The soft-attention bound has assumptions.</strong> It relies on smoothness and bounded magnitudes. Chiang &amp; Cholak (2022, <a href="b2-overcoming-limitation.html">B.2</a>) point out that <em>layer normalization</em> breaks the Lipschitz assumption and lets a transformer represent PARITY in principle, though they confirm such a solution is not reliably found by gradient descent. Expressing a function and learning it are different questions, which is exactly the gap <a href="a5-sensitive-functions.html">A.5</a> takes up.</li>
+      <li><strong>It is not a verdict on natural language.</strong> Hahn's reading is the opposite: since attention is biased toward smooth, low-sensitivity functions, the practical success of transformers suggests natural language can be approximated <em>without</em> the brittle, maximally sensitive computations that PARITY and exact bracketing demand.</li>
+    </ul>
+
+    <div class="callout warn">
+      <div class="ct">⚠ A common misreading</div>
+      <p>"Transformers can't do parity" is too strong. The precise claim is that a <em>fixed-size</em> transformer cannot recognize parity <em>at every length</em>, and (for soft attention, under smoothness) cannot do so with non-vanishing confidence. Bounded lengths, growing models, layer norm, or extra serial steps (chain-of-thought, <a href="d3-chain-of-thought.html">D.3</a>) each change the story.</p>
+    </div>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The circuit cousin.</strong> The hard-attention restriction argument is the transformer-flavored version of why PARITY is not in \(\mathsf{AC}^0\) (<a href="../foundations/06-circuit-complexity.html">0.6</a>); A.2 and A.3 push the upper-bound story to \(\mathsf{AC}^0\) and \(\mathsf{TC}^0\).</li>
+      <li><strong>The rebuttal.</strong> <a href="b2-overcoming-limitation.html">B.2</a> (Chiang &amp; Cholak) builds transformers that <em>do</em> recognize PARITY, exposing the precise assumption Hahn needs.</li>
+      <li><strong>From expressivity to learnability.</strong> <a href="a5-sensitive-functions.html">A.5</a> (Hahn &amp; Rofin) explains why, even when PARITY is expressible, gradient descent avoids it: the loss landscape is biased toward low-sensitivity functions.</li>
+      <li><strong>The escape hatch.</strong> Serial decoding recovers parity and more; see <a href="d3-chain-of-thought.html">D.3</a>.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That PARITY and 2-Dyck are the canonical hard cases (simplest periodic regular language and canonical CFL), and the two proof styles that defeat fixed-size self-attention on them: a combinatorial restriction argument for hard attention (capture the heads, flip an ignored bit) and an \(O(1/n)\) smoothness bound for soft attention (averages cannot track a one-bit quantity). And you know the four escape routes (bounded length, bigger models, layer norm, chain-of-thought) that the precise statement leaves open.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var n = 16, bits = [];
+      var cellsEl = document.getElementById("dilCells");
+      var outEl = document.getElementById("dilOut");
+      function reseed() { bits = []; for (var i = 0; i < n; i++) bits.push(Math.random() < 0.5 ? -1 : 1); }
+      function mean() { return bits.reduce(function (a, b) { return a + b; }, 0) / n; }
+      function parity() { return bits.reduce(function (a, b) { return a * b; }, 1); }
+      function renderCells() {
+        cellsEl.innerHTML = "";
+        bits.forEach(function (b, i) {
+          var c = document.createElement("button");
+          c.textContent = b > 0 ? "+1" : "−1";
+          c.style.cssText = "width:34px;height:30px;margin:2px;border-radius:7px;cursor:pointer;border:1px solid var(--border);" +
+            "font-family:var(--mono);font-size:.72rem;font-weight:700;background:" +
+            (b > 0 ? "var(--accent)" : "var(--bg-elev)") + ";color:" + (b > 0 ? "#fff" : "var(--text)") + ";";
+          c.onclick = function () { bits[i] *= -1; render(); };
+          cellsEl.appendChild(c);
+        });
+      }
+      function chip(txt, bg) {
+        return "<span style='display:inline-block;padding:3px 9px;border-radius:6px;background:" + bg +
+          ";color:#fff;font-family:var(--mono);font-size:.8rem;font-weight:700'>" + txt + "</span>";
+      }
+      function render() {
+        renderCells();
+        var m = mean(), p = parity();
+        var influence = (2 / n).toFixed(3);
+        outEl.innerHTML =
+          "<div style='display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-top:6px'>" +
+            "<div>mean " + chip(m.toFixed(3), "var(--muted)") + "</div>" +
+            "<div>parity " + chip(p > 0 ? "+1 (even)" : "−1 (odd)", p > 0 ? "var(--accent)" : "#f59e0b") + "</div>" +
+          "</div>" +
+          "<div style='font-family:var(--sans);font-size:.8rem;color:var(--muted);margin-top:8px'>" +
+            "Flipping one symbol moves the mean by exactly <strong>2/n = " + influence + "</strong>, but always flips the parity. " +
+            "At n = " + n + " a single bit is worth only " + influence + " of the average; soft attention's readout cannot separate the two parity classes once n is large.</div>";
+        if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([outEl]);
+      }
+      document.getElementById("dilRange").oninput = function () {
+        n = +this.value; document.getElementById("dilN").textContent = n; reseed(); render();
+      };
+      document.getElementById("dilRand").onclick = function () { reseed(); render(); };
+      reseed(); render();
+    })();
+  </script>
+</body>
+</html>

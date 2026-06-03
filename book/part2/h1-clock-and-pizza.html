@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>H.1 Two algorithms for modular addition</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/h1-clock-and-pizza";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread H</span>
+    <h1>H.1 Two algorithms for modular addition</h1>
+    <p class="lead">Train a network on \(a+b \bmod p\) and a now-famous result says it rediscovers a tidy "clock" algorithm. Zhong, Liu, Tegmark &amp; Andreas show the tidiness was luck: the very same setup also learns a different "pizza" algorithm, and which one you get flips with hyperparameters. The lesson is about how much to trust any single mechanistic story.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2306.17844 · source slug <code>zhong_clock_and_pizza</code> · Zhong, Liu, Tegmark &amp; Andreas, NeurIPS 2023 (oral, MIT)</div>
+      <p class="claim">Networks trained on modular addition do not reliably rediscover one algorithm. Some implement the known Clock algorithm; many implement a previously undescribed Pizza algorithm, and others more complex procedures. Which appears depends on width and attention strength, with sharp algorithmic phase transitions, and models sometimes run several imperfect solutions in parallel.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2306.17844" target="_blank" rel="noopener">arXiv 2306.17844</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Groups &amp; circuits</a>
+        <a class="chip" href="f3-grokking.html">F.3 Grokking</a>
+        <a class="chip" href="../part4/44-analysis-methods.html">4.4 Analysis methods</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>A hopeful story underpins mechanistic interpretability: networks trained on clean tasks rediscover clean, human-legible algorithms, so if we look hard enough we will find them. Nanda et al.'s analysis of modular addition, the "clock", is the poster child. This paper stress-tests the hope on the same task and finds that algorithm discovery is contingent: tiny changes to width or attention strength steer the network into a qualitatively different solution. That matters far beyond modular arithmetic, because it sets a calibration on every mechanistic claim, the algorithm you reverse-engineer may be one of several the architecture could equally have learned.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/h1-clockpizza.png" alt="Illustration contrasting the Clock algorithm (adding angles on a circle) with the Pizza algorithm (operating inside the disk via the midpoint of embeddings).">
+      <figcaption><span class="figsrc">Figure 1 · Zhong, Liu, Tegmark &amp; Andreas, NeurIPS 2023 · <a href="https://arxiv.org/abs/2306.17844" target="_blank" rel="noopener">arXiv:2306.17844</a></span> The Clock (left) places integers as angles on a circle and adds the angles. The Pizza (right) works inside the disk: it effectively averages the two input embeddings and reads the answer off the resulting "slice", a distinct and less intuitive procedure.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>The task is \(c = (a+b)\bmod p\) for a fixed modulus \(p\); for instance with \(p=8\), the input <code>3 + 6</code> has output <code>1</code> (since \(9\bmod 8 = 1\)). Both algorithms exploit the same representation, learned <span class="term" data-tip="Embeddings that place each integer k at angle 2πk/p on a circle, i.e. as (cos, sin) pairs; the network discovers these on its own.">circular (Fourier) embeddings</span> that put integer \(k\) at angle \(2\pi k/p\), but they use it differently.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(the Clock algorithm)</span></div>
+      <p>Represent \(a\) and \(b\) as angles \(\theta_a,\theta_b\). <em>Add the angles</em>, \(\theta_a+\theta_b=\theta_{a+b}\), via trigonometric identities applied to the (cos, sin) features, then read the output digit whose angle matches. Like reading a clock, the magnitude is irrelevant; only the angle carries the answer.</p>
+    </div>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(the Pizza algorithm)</span></div>
+      <p>Instead of rotating, <em>average</em> the two input embeddings. The midpoint of the points for \(a\) and \(b\) lies along the bisector at angle \((\theta_a+\theta_b)/2\), and its <em>distance from the center</em> (how far into the "slice" of pizza) encodes the information needed to recover \(a+b\). Here magnitude matters, which is exactly what distinguishes it from the Clock.</p>
+    </div>
+
+    <h2>3 · The key idea: one task, an algorithmic phase space</h2>
+    <p>The authors devise diagnostics that separate the two solutions without hand-inspection, notably <span class="term" data-tip="Whether the model's output depends on the distance of points from the circle's center. The Clock ignores it; the Pizza relies on it.">distance irrelevance</span> (does the answer depend on embedding magnitude?) and <span class="term" data-tip="A symmetry property of gradients that differs between the two algorithms, used as an automatic classifier of which one a trained net implements.">gradient symmetricity</span>. Sweeping training runs, they map an algorithmic phase diagram.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Finding <span class="mb-name">(Zhong et al. 2023)</span></div>
+      <ul>
+        <li><strong>Both algorithms occur.</strong> Networks structurally similar to the ones that gave the Clock often prefer the Pizza; both are valid, comprehensible solutions to the same data.</li>
+        <li><strong>Hyperparameters select the algorithm.</strong> Model width and attention strength drive the choice, with <em>sharp</em> algorithmic phase transitions rather than a smooth blend.</li>
+        <li><strong>Parallel copies.</strong> A single network sometimes runs several imperfect Pizza implementations at once, the ensemble being more accurate than any one.</li>
+      </ul>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the experiments show)</span></div>
+      <p>All experiments use the modulus \(p=59\). The two reference runs separate cleanly on the diagnostics: the constant-attention Pizza model has gradient symmetricity \(99.37\%\) and distance irrelevance \(0.17\), while the standard-attention Clock model has \(33.36\%\) and \(0.85\). Isolating the embedding circles, the Pizza logit formula explains about \(99.2\%\) of the output-logit variance versus roughly \(75.4\%\) for the Clock formula. Ensembling is real: one isolated Pizza circle reaches only \(32.8\%\) accuracy, three circles reach \(91.4\%\), and the full set (with accompanying pizzas) recovers \(100\%\). Sweeping training runs that hit \(100\%\) validation accuracy, \(34.31\%\) of one-layer transformers learn circular embeddings, dropping to \(9.95\%\), \(11.55\%\) and \(6.08\%\) for 2-, 3- and 4-layer models, so non-circular solutions become common with depth.</p>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(why this is a caution, not a contradiction)</span></div>
+      <p>Nanda et al. were not wrong; the Clock is real. The point is that "the network learns algorithm X" is under-determined: the architecture admits a phase space of solutions, and which one materializes is a contingent fact about initialization and hyperparameters. Any mechanistic interpretation should report which regime it is in, not claim universality. This is the empirical motivation for interpretable-by-design approaches like <a href="b5-transformer-programs.html">B.5</a>.</p>
+    </div>
+
+    <h3>See it: the Clock, adding angles on the circle</h3>
+    <p>Pick a modulus and two inputs. The Clock places each integer as an angle and adds them; the result lands on the digit at the summed angle. Toggle the Pizza marker to see the midpoint of the two embeddings, the average angle the alternative algorithm reads from instead.</p>
+    <div class="widget" id="ck">
+      <div class="wtitle">🕒 Modular addition on a circle</div>
+      <div class="whelp">Clock: result angle = θ(a) + θ(b). Pizza: uses the midpoint (average) of the two points.</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">p: <input id="ckP" type="range" min="5" max="12" value="8"><span id="ckPv" style="font-family:var(--mono)">8</span></label>
+        <label style="font-family:var(--sans);font-size:.85rem">a: <input id="ckA" type="range" min="0" max="11" value="3"><span id="ckAv" style="font-family:var(--mono)">3</span></label>
+        <label style="font-family:var(--sans);font-size:.85rem">b: <input id="ckB" type="range" min="0" max="11" value="6"><span id="ckBv" style="font-family:var(--mono)">6</span></label>
+        <label style="font-family:var(--sans);font-size:.85rem"><input id="ckPz" type="checkbox"> show Pizza midpoint</label>
+      </div>
+      <div id="ckOut" style="margin-top:10px;display:flex;gap:18px;align-items:center;flex-wrap:wrap"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not "interpretability is hopeless".</strong> Both algorithms are fully comprehensible; the work <em>extends</em> mechanistic understanding, it just denies uniqueness.</li>
+      <li><strong>Not only modular addition.</strong> The moral, multiple valid algorithms with sharp phase transitions, is expected to recur on other algorithmic tasks, but the specific Clock/Pizza pair is about this problem.</li>
+      <li><strong>Not a training prescription.</strong> It characterizes which algorithm appears; it does not claim one generalizes better out of the box.</li>
+      <li><strong>Phase boundaries are empirical.</strong> The width/attention transitions are measured, not derived from a theory of which solution wins.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Grokking.</strong> Modular addition is the canonical grokking task; this complements the progress-measure analysis (<code>nanda_grokking_progress_measures</code>) in <a href="f3-grokking.html">F.3</a> and the circuit-formation story of <a href="h4-grokked-reasoners.html">H.4</a>.</li>
+      <li><strong>Groups.</strong> \(\mathbb{Z}/p\) is the friendly, abelian end of the group spectrum whose hard end (\(S_5\)) drives the state-tracking limits of <a href="../foundations/06-circuit-complexity.html">0.6</a> and <a href="c1-shortcuts-to-automata.html">C.1</a>.</li>
+      <li><strong>Faithfulness.</strong> The non-uniqueness it exposes is the strongest argument for the interpretable-by-design programs of <a href="b5-transformer-programs.html">B.5</a>.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>On modular addition, networks learn either the Clock (add angles, magnitude irrelevant) or the Pizza (average the embeddings, magnitude matters), and which one is selected by width and attention strength, with sharp phase transitions and sometimes parallel copies. Distance-irrelevance and gradient-symmetricity tell them apart. The headline is methodological: a single task has an algorithmic phase space, so mechanistic claims must say which regime they describe.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var P = document.getElementById("ckP"), A = document.getElementById("ckA"), B = document.getElementById("ckB"), PZ = document.getElementById("ckPz");
+      var Pv = document.getElementById("ckPv"), Av = document.getElementById("ckAv"), Bv = document.getElementById("ckBv");
+      var out = document.getElementById("ckOut");
+      function pt(cx, cy, r, k, p) { var ang = -Math.PI / 2 + 2 * Math.PI * k / p; return [cx + r * Math.cos(ang), cy + r * Math.sin(ang)]; }
+      function render() {
+        var p = +P.value; A.max = p - 1; B.max = p - 1;
+        var a = Math.min(+A.value, p - 1), b = Math.min(+B.value, p - 1);
+        Pv.textContent = p; Av.textContent = a; Bv.textContent = b;
+        var c = (a + b) % p, cx = 110, cy = 110, r = 80;
+        var svg = "<svg width='220' height='220' viewBox='0 0 220 220'>";
+        svg += "<circle cx='" + cx + "' cy='" + cy + "' r='" + r + "' fill='none' stroke='var(--border)' stroke-width='2'/>";
+        for (var k = 0; k < p; k++) {
+          var q = pt(cx, cy, r, k, p);
+          var col = k === c ? "var(--accent-2)" : (k === a || k === b ? "var(--accent)" : "var(--muted)");
+          svg += "<circle cx='" + q[0].toFixed(1) + "' cy='" + q[1].toFixed(1) + "' r='" + (k === c ? 7 : 4) + "' fill='" + col + "'/>";
+          svg += "<text x='" + q[0].toFixed(1) + "' y='" + (q[1] - 10).toFixed(1) + "' font-size='10' text-anchor='middle' fill='var(--text-soft)' font-family='monospace'>" + k + "</text>";
+        }
+        var pa = pt(cx, cy, r, a, p), pb = pt(cx, cy, r, b, p);
+        svg += "<line x1='" + cx + "' y1='" + cy + "' x2='" + pa[0].toFixed(1) + "' y2='" + pa[1].toFixed(1) + "' stroke='var(--accent)' stroke-width='2'/>";
+        svg += "<line x1='" + cx + "' y1='" + cy + "' x2='" + pb[0].toFixed(1) + "' y2='" + pb[1].toFixed(1) + "' stroke='var(--accent)' stroke-width='2'/>";
+        if (PZ.checked) {
+          var mx = (pa[0] + pb[0]) / 2, my = (pa[1] + pb[1]) / 2;
+          svg += "<line x1='" + pa[0].toFixed(1) + "' y1='" + pa[1].toFixed(1) + "' x2='" + pb[0].toFixed(1) + "' y2='" + pb[1].toFixed(1) + "' stroke='#94a3b8' stroke-dasharray='3 3'/>";
+          svg += "<circle cx='" + mx.toFixed(1) + "' cy='" + my.toFixed(1) + "' r='5' fill='#0d9488'/>";
+        }
+        svg += "</svg>";
+        out.innerHTML = svg +
+          "<div style='font-family:var(--sans);font-size:.9rem;line-height:1.7'>" +
+          "<div><span style='color:var(--accent);font-weight:700'>a = " + a + "</span>, <span style='color:var(--accent);font-weight:700'>b = " + b + "</span></div>" +
+          "<div style='font-size:1.1rem;margin-top:4px'>(" + a + " + " + b + ") mod " + p + " = <span style='color:var(--accent-2);font-weight:800'>" + c + "</span></div>" +
+          (PZ.checked ? "<div style='color:#0d9488;font-size:.82rem;margin-top:6px'>Teal dot = midpoint of the two embeddings: its angle is the average (θa+θb)/2, the quantity the Pizza algorithm reads.</div>"
+                      : "<div style='color:var(--muted);font-size:.82rem;margin-top:6px'>Clock: the result is the digit at the summed angle.</div>") +
+          "</div>";
+      }
+      [P, A, B].forEach(function (s) { s.oninput = render; }); PZ.onchange = render;
+      render();
+    })();
+  </script>
+</body>
+</html>

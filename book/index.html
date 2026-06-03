@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Languages, Machines &amp; Learners</title>
+  <link rel="stylesheet" href="assets/css/book.css">
+  <script>window.PAGE_ID = "index";</script>
+</head>
+<body>
+  <main class="content article">
+    <section class="cover">
+      <span class="badge">Interactive draft</span>
+      <h1>Languages, Machines &amp; Learners</h1>
+      <p class="sub">A mechanistic guide to what Transformers, RNNs &amp; LSTMs can compute, through the lens of formal language theory and compression.</p>
+
+      <div class="cover-art">
+        <svg viewBox="0 0 620 300" width="100%" role="img" aria-label="Nested Chomsky hierarchy feeding a neural sequence model">
+          <defs>
+            <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#7c3aed"/><stop offset="1" stop-color="#0ea5e9"/>
+            </linearGradient>
+          </defs>
+          <!-- nested hierarchy -->
+          <rect x="20" y="20" width="300" height="260" rx="18" fill="none" stroke="var(--border)" stroke-width="2"/>
+          <rect x="48" y="55" width="244" height="200" rx="16" fill="none" stroke="var(--border)" stroke-width="2"/>
+          <rect x="80" y="92" width="180" height="130" rx="14" fill="none" stroke="var(--border)" stroke-width="2"/>
+          <rect x="112" y="128" width="116" height="60" rx="12" fill="url(#g1)" opacity=".85"/>
+          <text x="170" y="163" text-anchor="middle" fill="#fff" font-size="13" font-family="var(--mono)">Regular</text>
+          <text x="170" y="116" text-anchor="middle" fill="var(--text-soft)" font-size="11" font-family="var(--mono)">Context-free</text>
+          <text x="170" y="80" text-anchor="middle" fill="var(--text-soft)" font-size="11" font-family="var(--mono)">Context-sensitive</text>
+          <text x="170" y="42" text-anchor="middle" fill="var(--text-soft)" font-size="11" font-family="var(--mono)">Recursively enumerable</text>
+          <!-- arrow -->
+          <path d="M330 150 H400" stroke="var(--accent)" stroke-width="2.5" marker-end="url(#a)"/>
+          <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker></defs>
+          <!-- transformer stack -->
+          <g>
+            <rect x="430" y="60" width="150" height="32" rx="8" fill="var(--bg-elev)" stroke="var(--accent-2)"/>
+            <rect x="430" y="100" width="150" height="32" rx="8" fill="var(--bg-elev)" stroke="var(--accent-2)"/>
+            <rect x="430" y="140" width="150" height="32" rx="8" fill="var(--bg-elev)" stroke="var(--accent-2)"/>
+            <text x="505" y="81" text-anchor="middle" font-size="11" fill="var(--text-soft)" font-family="var(--mono)">attention</text>
+            <text x="505" y="121" text-anchor="middle" font-size="11" fill="var(--text-soft)" font-family="var(--mono)">MLP</text>
+            <text x="505" y="161" text-anchor="middle" font-size="11" fill="var(--text-soft)" font-family="var(--mono)">attention</text>
+            <text x="505" y="200" text-anchor="middle" font-size="12" fill="var(--accent)" font-family="var(--sans)" font-weight="700">≈ TC⁰ ?</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <h2>What this book is</h2>
+    <p class="lead">A growing body of research treats neural sequence models as <em>recognizers of formal languages</em> to pin down exactly what they can and cannot compute. This book gathers the most important of that work and makes it readable for someone who has never seen an automaton before.</p>
+
+    <p>Every chapter in Part 0 builds a piece of the foundation, alphabets, automata, the Chomsky hierarchy, circuits, logic, and compression, using interactive widgets so the ideas are felt, not just stated. Parts I–IV then walk through landmark papers, each wrapped in the same scaffold so you always know the claim, the prerequisites, the key idea, and the limits.</p>
+
+    <div class="callout tip">
+      <div class="ct">▶ How to read this book</div>
+      <ol>
+        <li>Read <a href="foundations/01-what-is-a-formal-language.html">Part 0</a> in order if you are new to formal languages, it is short and visual.</li>
+        <li>Skim <strong>Part I</strong> to meet the architectures as <em>machines</em>.</li>
+        <li>Jump to any <strong>Part II</strong> paper-chapter; each lists exactly which foundations it needs.</li>
+        <li>Use the <a href="papers.html">Paper library</a> to open any of the 23 source PDFs.</li>
+      </ol>
+    </div>
+
+    <h2>The through-line</h2>
+    <p>Three questions recur on every page:</p>
+    <div class="chips">
+      <span class="chip">Expressivity, what <em>can</em> it represent?</span>
+      <span class="chip">Inductive bias, what does training <em>find</em>?</span>
+      <span class="chip">Generalization, does it <em>extrapolate</em>?</span>
+    </div>
+    <p>And one unifying idea ties it all together in Part III: <strong>prediction is compression</strong>, and the solution that compresses best is the one that generalizes best.</p>
+
+    <h2>Start here</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>0.1 What is a formal language?</h3>
+        <p class="blurb">Alphabets, strings, and languages as sets, with a live playground.</p>
+        <a class="btn" href="foundations/01-what-is-a-formal-language.html">Begin →</a>
+      </div>
+      <div class="card">
+        <h3>0.2 Regular languages &amp; automata</h3>
+        <p class="blurb">Meet the DFA. Includes an interactive parity-machine simulator.</p>
+        <a class="btn ghost" href="foundations/02-regular-languages-and-automata.html">Open →</a>
+      </div>
+      <div class="card">
+        <h3>Paper library</h3>
+        <p class="blurb">All 23 downloaded papers + the Hopcroft–Motwani–Ullman textbook.</p>
+        <a class="btn ghost" href="papers.html">Browse →</a>
+      </div>
+    </div>
+  </main>
+
+  <script src="assets/data/toc.js"></script>
+  <script src="assets/data/papers.js"></script>
+  <script src="assets/js/widgets.js"></script>
+  <script src="assets/js/book.js"></script>
+</body>
+</html>

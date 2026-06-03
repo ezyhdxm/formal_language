@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>0.7 Logic &amp; descriptive complexity</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "foundations/07-logic-descriptive-complexity";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part 0 · Foundations</span>
+    <h1>0.7 Logic &amp; descriptive complexity</h1>
+    <p class="lead">There is a third way to describe a language, besides a machine (0.2-0.5) and a circuit (0.6): write a logical <em>formula</em> that is true exactly of the strings in it. The startling payoff, <span class="term" data-term="descriptive complexity">descriptive complexity</span>, is that natural logics line up <em>exactly</em> with the circuit classes from 0.6. That is what makes "a logic for transformers" possible, and it is the cleanest way to say what a transformer computes.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites &amp; where this sits</div>
+      <div class="chips">
+        <a class="chip" href="02-regular-languages-and-automata.html">0.2 Regular languages</a>
+        <a class="chip" href="06-circuit-complexity.html">0.6 Circuit complexity</a>
+      </div>
+      <p style="margin:.6em 0 0">0.6 placed transformers near <span class="term" data-term="TC0">\(\mathsf{TC}^0\)</span>. This chapter gives that class a symbolic face and connects it to RASP/C-RASP. Hover any <span class="term" data-tip="Underlined terms show a short definition on hover or keyboard focus.">underlined term</span> for a reminder.</p>
+    </div>
+
+    <h2>A string is a logical structure</h2>
+    <p>To talk about a string \(w = w_1 w_2 \cdots w_n\) in logic, view it as a tiny relational structure: the universe is the set of <strong>positions</strong> \(\{1,\dots,n\}\); there is an order relation \(i &lt; j\); and for each alphabet symbol \(a\) there is a predicate \(Q_a(i)\) meaning "position \(i\) holds an \(a\)." A <strong>sentence</strong> \(\varphi\) (a formula with no free variables) then <em>defines</em> a language: the set of strings on which \(\varphi\) is true. Different logics, different definable languages.</p>
+
+    <h2>First-order logic: local patterns</h2>
+    <p><span class="term" data-term="first-order logic">First-order logic</span> over positions, written <span class="term" data-term="FO[<]">FO[&lt;]</span>, lets you quantify over positions with \(\forall,\exists\), compare them with \(&lt;\), and test symbols with \(Q_a\). Some examples over \(\{a,b\}\):</p>
+    <ul>
+      <li>"contains an \(a\)": \(\exists i\, Q_a(i)\).</li>
+      <li>"starts with \(a\)": \(\exists i\,(\forall j\, \neg(j &lt; i)) \wedge Q_a(i)\).</li>
+      <li>"every \(a\) is eventually followed by a \(b\)": \(\forall i\,(Q_a(i) \to \exists j\,(i &lt; j \wedge Q_b(j)))\).</li>
+    </ul>
+    <p>What can FO[&lt;] express overall? Exactly the <span class="term" data-term="star-free">star-free</span> regular languages (McNaughton &amp; Papert), which also equal the languages of <span class="term" data-tip="Linear temporal logic: a logic of next/until over a sequence; equal in power to star-free regular languages.">linear temporal logic</span>. Crucially, FO[&lt;] <em>cannot count</em>: PARITY ("an even number of \(a\)s") is not first-order definable, the same wall we hit in \(\mathsf{AC}^0\). That is no coincidence: \(\text{FO}\) with arbitrary numeric predicates corresponds to \(\mathsf{AC}^0\) (the Barrington-Immerman-Straubing program). Logic and circuits are already shadowing each other.</p>
+
+    <h2>Adding set quantifiers: MSO = regular</h2>
+    <p>Allow quantifying not just over positions but over <em>sets</em> of positions, and you get <span class="term" data-term="monadic second-order logic">monadic second-order logic</span> (<span class="term" data-term="MSO">MSO</span>). The <strong>Büchi-Elgot-Trakhtenbrot theorem</strong> is one of the gems of the field:</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Büchi-Elgot-Trakhtenbrot: MSO[&lt;] = regular)</span></div>
+      <p>A language is regular if and only if it is definable in monadic second-order logic over \((\{1..n\}, &lt;, Q_a)\). Set quantifiers let you "guess" an accepting run of a finite automaton (a set of positions for each state) and check it locally, which is precisely the power of finite memory.</p>
+    </div>
+    <p>So the regular languages of 0.2 have a clean logical identity, and the jump from FO to MSO is the jump from star-free to all regular (it adds, among other things, modular counting like PARITY).</p>
+
+    <h2>Counting on purpose: the majority quantifier and \(\mathsf{TC}^0\)</h2>
+    <p>The gate that defined \(\mathsf{TC}^0\) was the <span class="term" data-term="threshold gate">threshold/MAJORITY</span> gate. Its logical twin is the <span class="term" data-term="majority quantifier">majority quantifier</span> \(\mathrm{Maj}_i\,\varphi(i)\), "more than half the positions \(i\) satisfy \(\varphi\)", or more generally counting quantifiers \(\#_{i}\,[\varphi(i)]\) that return how many positions satisfy \(\varphi\). First-order logic with majority is <span class="term" data-term="FO(M)">FO(M)</span>. And the correspondence completes:</p>
+    <div class="callout">
+      <div class="ct">★ The punchline of descriptive complexity, for us</div>
+      <p>\[ \text{FO(M) with built-in arithmetic} \;=\; \text{(uniform) } \mathsf{TC}^0. \]
+      The majority quantifier is the threshold gate; counting positions is exactly what constant-depth threshold circuits do. So the circuit ruler of 0.6 and this logic are the <em>same ruler</em>, written operationally vs. declaratively.</p>
+    </div>
+
+    <h2>A logic for transformers</h2>
+    <p>Now the bridge to neural nets is short. Merrill &amp; Sabharwal (2023) prove that any <span class="term" data-tip="Numerical precision that grows like O(log n) bits with sequence length.">log-precision</span> transformer can be translated into an FO(M) sentence recognizing the same language, i.e. transformers \(\subseteq\) FO(M) \(=\) \(\mathsf{TC}^0\) (<a href="../part2/a4-logic-for-transformers.html">A.4</a>). This is more than a containment: it is a <em>symbolic recipe</em>. Whatever a transformer recognizes can be rebuilt as counts over positions. The FO(M) program for "exactly three \(a\)s" is literally a count:</p>
+    <p style="text-align:center">\[ \#_{\,i \le n}\,\big[\,Q_a(i)\,\big] \;=\; 3. \]</p>
+    <p>Even \(1\)-Dyck (balanced single brackets) is a counting formula. Writing \(\operatorname{depth}(i)\) for the number of opening minus closing brackets up to position \(i\),</p>
+    <p style="text-align:center">\[ \operatorname{depth}(i) \;=\; \#_{\,j \le i}\big[\,Q_{\texttt{(}}(j)\,\big] \;-\; \#_{\,j \le i}\big[\,Q_{\texttt{)}}(j)\,\big], \]</p>
+    <p>a string is in \(1\)-Dyck exactly when \(\operatorname{depth}(n) = 0\) and no prefix has negative depth (Hu et al. 2025, §2.2). Reading a transformer's job as "compute these position-counts and compare them" is often the fastest way to see why a task is or is not within reach.</p>
+
+    <h2>From logic to code: RASP</h2>
+    <p>Logicians write FO(M); engineers would rather write a program. <span class="term" data-term="RASP">RASP</span> (Restricted Access Sequence Processing, Weiss et al. 2021) is a tiny language designed so that <em>every</em> primitive corresponds to a concrete part of a transformer. Writing your task in RASP is, almost literally, writing the transformer that solves it (<a href="../part2/b4-rasp.html">B.4</a>).</p>
+
+    <h3>The two data types</h3>
+    <p>A RASP program runs over one fixed-length input sequence. Every value is one of two kinds:</p>
+    <ul>
+      <li>An <strong>s-op</strong> (sequence operation) is a sequence of values, one per position, like a single column of a spreadsheet: the tokens, the positions, or a derived quantity such as "how many <code>a</code>s so far." Two are built in: <code>tokens</code> (the input symbols) and <code>indices</code> (\(0,1,2,\dots\)); <code>length</code> is derived from them.</li>
+      <li>A <strong>selector</strong> is an \(n\times n\) grid of booleans: <code>sel[i][j]</code> answers "may the token at query position \(i\) read from key position \(j\)?" A selector is an attention pattern before it is filled with weights.</li>
+    </ul>
+
+    <h3>The three operations, and the layer each one becomes</h3>
+    <p>RASP has exactly three ways to build new values, and each maps onto one mechanism inside a transformer:</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>RASP construct</th><th>What it does</th><th>Transformer component</th></tr></thead>
+        <tbody>
+          <tr><td><code>tokens</code>, <code>indices</code></td><td>the base s-ops</td><td>token embedding + positional encoding</td></tr>
+          <tr><td>elementwise, e.g. <code>tokens == "a"</code>, <code>indices + 1</code></td><td>apply a function per position, no cross-talk</td><td>feed-forward (MLP) sublayer</td></tr>
+          <tr><td><code>select(keys, queries, pred)</code></td><td>build a boolean attention pattern from a comparison of positions</td><td>the query-key scores of one attention head</td></tr>
+          <tr><td><code>aggregate(sel, values)</code></td><td>average <code>values</code> over the positions the selector allows</td><td>the value-weighted average of that head</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>A <code>select</code> together with the <code>aggregate</code> that consumes it is <strong>one attention head</strong>. Elementwise lines are MLP work. And the length of the longest chain of <code>aggregate</code>s that feed into one another is the number of <strong>layers</strong> you need. So a RASP program is a transformer blueprint. Lindner et al.'s <strong>Tracr</strong> (2023) makes this literal: it compiles a RASP program into actual transformer weights you can run.</p>
+
+    <h3>A worked example: reverse a string</h3>
+    <p>Goal: output position \(i\) should hold the token originally at position \(n-1-i\). Three lines:</p>
+    <pre><code>flip   = length - indices - 1                 # elementwise: target position for each i
+rev_sel = select(indices, flip, ==)           # sel[i][j] is true iff j == flip[i]
+reverse = aggregate(rev_sel, tokens)          # read the token at that single position</code></pre>
+    <p>Reading it as architecture: <code>flip</code> is a per-position arithmetic map (an MLP). <code>rev_sel</code> sets each query \(i\) to attend to the single key \(j=n-1-i\) (one head's attention pattern). <code>aggregate</code> averages <code>tokens</code> over that one selected position, returning exactly the mirrored token (the head's output). One attention head plus one MLP reverses any string, for every length, which is why reverse "just works" on a trained transformer.</p>
+
+    <h2>Counting only: C-RASP</h2>
+    <p>RASP is generous: its <code>select</code> can compare positions in arbitrary ways, more than a real softmax-attention, fixed-precision transformer can do <em>robustly</em>. <span class="term" data-term="C-RASP">C-RASP</span> (Counting RASP, Yang &amp; Chiang 2024) keeps only the operation such transformers truly have: <strong>counting how many earlier positions satisfy a condition</strong>. That restraint is exactly the payoff: short C-RASP programs turn out to capture what transformers actually length-generalize on (Huang et al. 2025).</p>
+
+    <h3>The grammar, small enough to memorize</h3>
+    <p>A C-RASP program is a list of named rules, each either Boolean-valued or count-valued, evaluated at every position \(i\):</p>
+    <ul>
+      <li><strong>Token test:</strong> <code>"a"</code> is the Boolean "is the symbol here an <code>a</code>?" (the predicate \(Q_a(i)\) from the logic above).</li>
+      <li><strong>The count operator:</strong> <code># B</code> is count-valued: at position \(i\) it equals the number of positions \(j \le i\) where the Boolean <code>B</code> holds. This is the <em>only</em> way to see other positions.</li>
+      <li><strong>Count arithmetic:</strong> integer constants, <code>+</code>, <code>-</code>, <code>min(.,.)</code>, <code>max(.,.)</code>, and a conditional <code>b ? x : y</code>.</li>
+      <li><strong>Booleans:</strong> compare two count-expressions with <code>==, &lt;, &gt;, &lt;=, &gt;=</code>, and combine with <code>&amp;&amp;</code>, <code>||</code>, <code>!</code>.</li>
+    </ul>
+    <p>One rule is designated the output; the string is <strong>accepted</strong> iff that Boolean is true at the last position. That is the entire language.</p>
+
+    <h3>A worked example: balanced brackets (Dyck-1)</h3>
+    <p>This is the actual Yang-Chiang program for balanced parentheses over \(\{\,(\,,\,)\,\}\):</p>
+    <pre><code>C_open  = # "("              # opens seen up to here
+C_close = # ")"              # closes seen up to here
+V       = C_open &lt; C_close   # is this prefix already illegal (too many closes)?
+CV      = # V                # how many illegal prefixes there have been
+M       = (CV == 0)          # ... so: there were none
+B       = (C_open == C_close)# opens and closes finally match
+D       = M &amp;&amp; B              # ACCEPT iff balanced AND never went negative</code></pre>
+    <p>It is running-depth tracking. <code>C_open - C_close</code> is the nesting depth; a legal string never lets depth go negative (<code>V</code> never fires, so <code>CV</code> stays \(0\)) and ends at depth \(0\) (<code>B</code>). Notice the trick that makes "never negative" checkable at a single position: count the violations with another <code>#</code>, then test that the total is zero. "More <code>a</code>s than <code>b</code>s" (MAJORITY) is a one-liner, <code>L = (# "a") &gt; (# "b")</code>; while PARITY ("an even number of <code>a</code>s") is provably <em>not</em> writable in C-RASP, the same wall as \(\mathsf{AC}^0\) / FO[&lt;], and indeed transformers fail to length-generalize on it (Huang et al. 2025).</p>
+
+    <h3>How a C-RASP program becomes a transformer</h3>
+    <p>The translation is tight, line for line:</p>
+    <ul>
+      <li>Each <code>#</code> is a single <strong>causal (future-masked) attention head</strong>: spread uniform attention over positions \(0..i\), average a \(0/1\) indicator of the Boolean, and multiply by the window size \(i{+}1\). An average of an indicator times the count of positions <em>is</em> a count. (This is why softmax averaging buys transformers threshold / \(\mathsf{TC}^0\) power in <a href="06-circuit-complexity.html">0.6</a>.)</li>
+      <li>The Boolean and arithmetic rules are <strong>feed-forward (MLP)</strong> computation, applied at every position.</li>
+      <li>The <strong>depth</strong> of the program, the longest chain of rules that feed each other through a <code>#</code> (in Dyck-1: <code>C_open/C_close</code> &rarr; <code>V</code> &rarr; <code>CV</code>, depth \(2\)), is the number of transformer <strong>layers</strong> required. Yang, Cadilhac &amp; Chiang (2025) prove this correspondence exactly and confirm empirically that the predicted layer count is what a model needs to length-generalize.</li>
+    </ul>
+    <p>This is the cleanest code-to-architecture statement in the book: write the shortest C-RASP program for your task, and you can read off both <em>whether</em> a transformer can do it robustly and roughly <em>how many layers</em> it will take.</p>
+
+    <h3>Run the Dyck-1 program yourself</h3>
+    <p>Type a bracket string and watch every rule evaluate at every position. The program accepts iff <code>D</code> is true in the final column.</p>
+    <div class="widget" id="crasp">
+      <div class="wtitle">▶ A tiny C-RASP interpreter (Dyck-1)</div>
+      <div class="whelp">Each column is a position; each row is a rule. <code>D</code> at the last column is the verdict.</div>
+      <div class="controls">
+        <input id="craspIn" type="text" value="(()())" size="22" aria-label="string of parentheses">
+        <button data-fill="(())">(())</button>
+        <button data-fill="())(">())(</button>
+        <button data-fill="((()">((()</button>
+      </div>
+      <div id="craspOut"></div>
+    </div>
+
+    <div class="callout tip">
+      <div class="ct">Why C-RASP matters for real training</div>
+      <p>Expressivity says what a model <em>can</em> represent; it says nothing about whether training finds a solution that <strong>length-generalizes</strong> (works on inputs longer than those seen in training). Empirically, languages with a short C-RASP program tend to length-generalize when a transformer learns them. This is the thread connecting the declarative logic here to the empirical length-generalization results of Zhou et al. (RASP-L, <a href="../part2/f2-length-generalization.html">F.2</a>) and the pre-pretraining "sweet spot" of Hu et al. (<a href="04-counter-and-dyck.html">0.4</a>).</p>
+    </div>
+
+    <h3>Sources for this section</h3>
+    <ul>
+      <li>G. Weiss, Y. Goldberg, E. Yahav. "Thinking Like Transformers." <em>ICML 2021</em>. The RASP language; PDF in the library below. <a href="https://arxiv.org/abs/2106.06981" target="_blank" rel="noopener">arXiv:2106.06981</a>.</li>
+      <li>D. Lindner et al. "Tracr: Compiled Transformers as a Laboratory for Interpretability." <em>NeurIPS 2023</em>. Compiles RASP to real weights. <a href="https://arxiv.org/abs/2301.05062" target="_blank" rel="noopener">arXiv:2301.05062</a>.</li>
+      <li>A. Yang, D. Chiang. "Counting Like Transformers: Compiling Temporal Counting into Transformers." <em>2024</em>. Defines C-RASP. <a href="https://arxiv.org/abs/2404.04393" target="_blank" rel="noopener">arXiv:2404.04393</a>.</li>
+      <li>A. Yang, M. Cadilhac, D. Chiang. "Knee-Deep in C-RASP: A Transformer Depth Hierarchy." <em>NeurIPS 2025</em>. Program depth = transformer layers. <a href="https://openreview.net/forum?id=jPduiyxyfw" target="_blank" rel="noopener">OpenReview</a>.</li>
+      <li>X. Huang et al. "A Formal Framework for Understanding Length Generalization in Transformers." <em>2025</em>. C-RASP captures length-generalizable languages. <a href="https://arxiv.org/abs/2410.02140" target="_blank" rel="noopener">arXiv:2410.02140</a>.</li>
+    </ul>
+
+    <h2>Try the logics on a string</h2>
+    <p>The same string can be accepted by a formula in one logic and require a stronger logic for another property. Toggle the formula and watch which logic each one needs.</p>
+    <div class="widget" id="fo">
+      <div class="wtitle">🔎 Which logic does this property need?</div>
+      <div class="whelp">Type a string over a and b. Each formula reports accept/reject and the weakest logic that can express it.</div>
+      <div class="controls">
+        <input id="foIn" type="text" value="aababa" size="22" aria-label="string over a and b">
+      </div>
+      <div id="foOut"></div>
+    </div>
+
+    <h2>The big idea, stated once</h2>
+    <p>Descriptive complexity says <em>complexity classes are logics</em>. Fagin: \(\mathsf{NP}\) = existential second-order logic. Immerman-Vardi: \(\mathsf{P}\) = first-order logic plus a least-fixed-point operator (on ordered structures). For this book the entry that earns its keep is \(\text{FO(M)} = \mathsf{TC}^0\): it turns "what can a transformer compute?" into "what can you say by counting over positions?", a question you can actually answer with a formula or a C-RASP program.</p>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Strings as position structures; FO[&lt;] = star-free (can't count, like \(\mathsf{AC}^0\)); MSO = regular (Büchi); the majority quantifier and FO(M) = uniform \(\mathsf{TC}^0\); that log-precision transformers \(\subseteq\) FO(M); and, hands-on, how to <em>write</em> RASP (s-ops, <code>select</code>, <code>aggregate</code>) and C-RASP (the <code>#</code> count operator) programs and read off their transformer wiring, head by head and layer by layer, with program depth predicting the number of layers and short C-RASP programs predicting length generalization. Next, <a href="08-compression-and-information.html">0.8</a> reframes the whole enterprise through information and compression.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var out = document.getElementById("foOut");
+      var input = document.getElementById("foIn");
+      function render() {
+        var s = (input.value || "").replace(/[^ab]/g, "");
+        var na = (s.match(/a/g) || []).length;
+        var props = [
+          { name: "∃i Q_a(i)  (contains an a)", logic: "FO[<]", ok: na > 0 },
+          { name: "starts with a", logic: "FO[<]", ok: s[0] === "a" },
+          { name: "every a is followed later by a b", logic: "FO[<]",
+            ok: (function () { var last = s.lastIndexOf("a"); return last === -1 || s.indexOf("b", last + 1) !== -1; })() },
+          { name: "even number of a's  (PARITY)", logic: "MSO / counting (not FO[<])", ok: na % 2 === 0 },
+          { name: "#a = 3  (exact count)", logic: "FO(M) counting", ok: na === 3 },
+          { name: "majority of positions are a", logic: "FO(M) majority", ok: na * 2 > s.length && s.length > 0 }
+        ];
+        var rows = props.map(function (p) {
+          return "<tr>" +
+            "<td style='padding:6px 10px;font-family:var(--mono);font-size:.84rem'>" + p.name + "</td>" +
+            "<td style='padding:6px 10px'><span class='verdict " + (p.ok ? "accept" : "reject") + "' style='padding:2px 10px'>" + (p.ok ? "true" : "false") + "</span></td>" +
+            "<td style='padding:6px 10px;font-family:var(--sans);font-size:.82rem;color:var(--muted)'>" + p.logic + "</td>" +
+            "</tr>";
+        }).join("");
+        out.innerHTML = "<p style='font-family:var(--mono);font-size:.86rem;color:var(--text-soft)'>string = \"" + s + "\", &nbsp; #a = " + na + ", &nbsp; length = " + s.length + "</p>" +
+          "<table style='border-collapse:collapse'><thead><tr>" +
+          "<th style='text-align:left;padding:6px 10px;border-bottom:1px solid var(--border)'>property</th>" +
+          "<th style='text-align:left;padding:6px 10px;border-bottom:1px solid var(--border)'>holds?</th>" +
+          "<th style='text-align:left;padding:6px 10px;border-bottom:1px solid var(--border)'>weakest logic</th>" +
+          "</tr></thead><tbody>" + rows + "</tbody></table>";
+      }
+      input.oninput = render; render();
+    })();
+
+    (function () {
+      var input = document.getElementById("craspIn");
+      var out = document.getElementById("craspOut");
+      var btns = document.querySelectorAll("#crasp button[data-fill]");
+      btns.forEach(function (b) {
+        b.onclick = function () { input.value = b.getAttribute("data-fill"); render(); };
+      });
+      function bcell(v) {
+        return "<td style='padding:4px 8px;text-align:center'><span class='verdict " +
+          (v ? "accept" : "reject") + "' style='padding:1px 7px;font-size:.8rem'>" + (v ? "T" : "F") + "</span></td>";
+      }
+      function ncell(v, last) {
+        return "<td style='padding:4px 8px;text-align:center;font-family:var(--mono)" +
+          (last ? ";background:var(--accent-soft)" : "") + "'>" + v + "</td>";
+      }
+      function render() {
+        var s = (input.value || "").replace(/[^()]/g, "");
+        var n = s.length;
+        var Copen = [], Cclose = [], V = [], CV = [], M = [], B = [], D = [];
+        var o = 0, c = 0, viol = 0;
+        for (var i = 0; i < n; i++) {
+          if (s[i] === "(") o++; else c++;
+          Copen[i] = o; Cclose[i] = c;
+          V[i] = o < c;
+          if (V[i]) viol++;
+          CV[i] = viol;
+          M[i] = CV[i] === 0;
+          B[i] = Copen[i] === Cclose[i];
+          D[i] = M[i] && B[i];
+        }
+        var accept = n === 0 ? true : D[n - 1];
+        var head = "<th style='text-align:left;padding:4px 8px'>rule</th>";
+        for (var k = 0; k < n; k++) head += "<th style='padding:4px 8px;text-align:center" +
+          (k === n - 1 ? ";background:var(--accent-soft)" : "") + "'>" + s[k] + "<div style='font-weight:400;color:var(--muted);font-size:.7rem'>i=" + k + "</div></th>";
+        function row(name, arr, isBool) {
+          var r = "<tr><td style='padding:4px 8px;font-family:var(--mono);font-size:.82rem'>" + name + "</td>";
+          for (var k = 0; k < n; k++) r += isBool ? bcell(arr[k]) : ncell(arr[k], k === n - 1);
+          return r + "</tr>";
+        }
+        out.innerHTML =
+          "<div class='table-wrap'><table class='data' style='font-size:.82rem'><thead><tr>" + head + "</tr></thead><tbody>" +
+          row("C_open  = # \"(\"", Copen, false) +
+          row("C_close = # \")\"", Cclose, false) +
+          row("V  = C_open<C_close", V, true) +
+          row("CV = # V", CV, false) +
+          row("M  = CV==0", M, true) +
+          row("B  = C_open==C_close", B, true) +
+          row("D  = M && B", D, true) +
+          "</tbody></table></div>" +
+          "<p style='margin:.6em 0 0'>verdict: <span class='verdict " + (accept ? "accept" : "reject") +
+          "'>" + (accept ? "ACCEPT (balanced)" : "REJECT") + "</span> &nbsp;" +
+          "<span style='font-family:var(--sans);font-size:.82rem;color:var(--muted)'>D at the last position is " + (accept ? "true" : "false") + "</span></p>";
+      }
+      input.oninput = render; render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F.3 Grokking</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/f3-grokking";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread F</span>
+    <h1>F.3 Grokking</h1>
+    <p class="lead">Train a small transformer on an algorithmic task and it memorizes fast: perfect on the training set, hopeless on held-out data. Keep training, long past the point that looks pointless, and it suddenly groks: test accuracy snaps to 100%. Reverse-engineering that jump turns out to be a story about a memorizing circuit being slowly replaced by a generalizing one.</p>
+
+    <div class="paper-head">
+      <div class="meta">Cluster: arXiv:2201.02177 (Power), 2301.05217 (Nanda), 2305.18741 (Murty) · slugs <code>power_grokking</code>, <code>nanda_grokking_progress_measures</code>, <code>murty_structural_grokking</code> · ICLR-W 2022 · ICLR 2023 · ACL 2023</div>
+      <p class="claim">Grokking (Power et al.) is delayed generalization on small algorithmic datasets. Nanda et al. reverse-engineer the modular-addition case into a concrete Fourier/trigonometric algorithm and define <em>progress measures</em> that reveal a smooth phase transition: a generalizing circuit forms gradually, then a cleanup phase removes the memorizing one. Murty et al. show vanilla transformers also "structurally grok", hierarchical generalization emerges late.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2301.05217" target="_blank" rel="noopener">arXiv 2301.05217 (Nanda)</a>
+        <a class="chip" href="https://arxiv.org/abs/2201.02177" target="_blank" rel="noopener">arXiv 2201.02177 (Power)</a>
+        <a class="chip" href="https://arxiv.org/abs/2305.18741" target="_blank" rel="noopener">arXiv 2305.18741 (Murty)</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/08-compression-and-information.html">0.8 MDL &amp; compression</a>
+        <a class="chip" href="h1-clock-and-pizza.html">H.1 Clock &amp; pizza</a>
+        <a class="chip" href="h4-grokked-reasoners.html">H.4 Grokked reasoners</a>
+        <a class="chip" href="../part3/33-mdl-inductive-bias.html">3.3 MDL &amp; inductive bias</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Grokking is the cleanest laboratory in the book for the question "when does a network find the <em>rule</em> instead of the <em>table</em>?". The dataset is tiny and the ground-truth algorithm is known, so you can watch generalization happen mechanism-first. It is also where the compression thesis of Part III becomes visible in training: the generalizing solution is the <em>shorter description</em>, and grokking is the optimizer eventually paying to switch to it.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/f3-grokking.png" alt="Train and test accuracy and loss curves showing memorization early and a delayed jump in test accuracy (grokking).">
+      <figcaption><span class="figsrc">Figure 2 · Nanda, Chan, Lieberum, Smith &amp; Steinhardt, ICLR 2023 · <a href="https://arxiv.org/abs/2301.05217" target="_blank" rel="noopener">arXiv:2301.05217</a></span> Train accuracy saturates almost immediately; test accuracy stays at chance for a long time and then jumps, the grokking signature.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>The canonical task is modular addition: predict \((a+b)\bmod p\) from tokens \(a, b\); for example with \(p=7\), the input <code>5 4</code> has target <code>2</code> (since \(9\bmod 7 = 2\)). A one-layer transformer is trained with weight decay on a fraction of all pairs. "Memorize" means fit the training pairs; "generalize" means recover the addition rule and answer unseen pairs.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(grokking)</span></div>
+      <p>A training run <em>grokks</em> when test performance improves sharply <strong>long after</strong> training performance has saturated. The gap between fitting and generalizing, often many orders of magnitude in steps, is the phenomenon.</p>
+    </div>
+
+    <h2>3 · The key idea: a circuit swap, measured</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Findings <span class="mb-name">(the grokking cluster)</span></div>
+      <ul>
+        <li><strong>The mechanism (Nanda).</strong> The grokked network computes \((a+b)\bmod p\) by embedding inputs as <span class="term" data-tip="The network maps a to (cos, sin) of multiples of a, multiplies via trig identities, and reads off the angle (a+b) mod p.">rotations (Fourier features)</span> and composing angles, a real trigonometric algorithm, not a lookup table.</li>
+        <li><strong>Progress measures.</strong> Quantities computed from the weights (restricted-loss, Fourier concentration) rise <em>smoothly</em> well before test accuracy moves, so grokking is a gradual circuit formation plus a late <strong>cleanup</strong> of memorization, not a magic discontinuity.</li>
+        <li><strong>It is general (Murty).</strong> Vanilla transformers on hierarchical tasks <em>structurally</em> grok: tree-structured, depth-generalizing behavior emerges late, measurable by a tree-structuredness probe.</li>
+        <li><strong>Regularization sets the clock (Power).</strong> Weight decay and dataset size control the delay; more pressure toward small weights groks sooner.</li>
+      </ul>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(the modular-addition case, measured)</span></div>
+      <p>Nanda et al. train a one-layer transformer on \((a+b)\bmod 113\) using \(30\%\) of the \(113\times 113\) input pairs, with weight decay and \(40{,}000\) epochs. Train accuracy hits \(100\%\) almost immediately while test accuracy stays near chance; only after about \(10{,}000\) epochs does test accuracy snap up to near \(100\%\), the grokking signature.</p>
+      <p>Reverse-engineering pins down the circuit. The embedding is sparse in the Fourier basis, with five <em>key frequencies</em> \(k\in\{14,35,41,42,52\}\); approximating the output logits as a weighted sum of \(\cos\!\big(w_k(a+b-c)\big)\) over just those five frequencies explains \(95\%\) of the logit variance, and substituting that approximation does not hurt the loss. The two progress measures (restricted loss and excluded loss) rise smoothly well before test accuracy moves, so training splits into three phases: memorization, gradual circuit formation, then a late cleanup, and the visible jump happens during cleanup, after the generalizing circuit already exists.</p>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(grokking is late compression)</span></div>
+      <p>This is the MDL story of <a href="../part3/33-mdl-inductive-bias.html">§3.3</a> playing out in time. The memorizing solution has large description length, \(L(\text{model})\) scales with the data; the generalizing circuit is tiny. Weight decay is a soft prior for short descriptions, so the optimizer eventually migrates to the low-\(L(\text{model})\) solution. Grokking is the moment compression wins.</p>
+    </div>
+
+    <h3>See it: the grokking gap and what closes it</h3>
+    <p>Train accuracy saturates almost at once; test accuracy waits. More weight decay (a stronger pressure toward short descriptions) pulls the grokking point earlier.</p>
+    <div class="widget" id="grok">
+      <div class="wtitle">⏳ Memorize early, grok late</div>
+      <div class="whelp">Weight decay = pressure toward the short, generalizing description.</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">weight decay:
+          <input id="grokWd" type="range" min="0" max="100" value="40" style="vertical-align:middle;width:240px">
+          <span id="grokWdv" style="font-family:var(--mono)"></span>
+        </label>
+      </div>
+      <div id="grokOut" style="margin-top:12px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Toy scale.</strong> The crisp mechanism is for tiny algorithmic tasks; whether large-model "emergence" is the same phenomenon is open.</li>
+      <li><strong>Not just luck.</strong> Progress measures show the transition is gradual under the hood, the discontinuity is in the metric, not the weights.</li>
+      <li><strong>Regularization-dependent.</strong> Remove weight decay and many runs never grok; it is not automatic.</li>
+      <li><strong>Mechanism is task-specific.</strong> Fourier features are the modular-addition solution; other tasks groks into other circuits.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Deep dives.</strong> The Fourier mechanism and its variants (<a href="h1-clock-and-pizza.html">H.1</a>), grokked implicit reasoning (<a href="h4-grokked-reasoners.html">H.4</a>), arithmetic circuits (<a href="h3-arithmetic-mediation.html">H.3</a>).</li>
+      <li><strong>The compression lens.</strong> MDL and inductive bias (<a href="../part3/33-mdl-inductive-bias.html">3.3</a>, <a href="../foundations/08-compression-and-information.html">0.8</a>).</li>
+      <li><strong>Interpretability ground truth.</strong> Validating progress measures with Tracr (<a href="../part4/44-analysis-methods.html">4.4</a>).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That grokking is delayed generalization, train accuracy saturates early, test accuracy jumps much later, and that reverse-engineering reveals a generalizing circuit (Fourier features for modular addition) forming gradually while a memorizing circuit is cleaned up. Read through MDL, grokking is the optimizer finally switching to the shorter, generalizing description, with weight decay setting the clock.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var Wd = document.getElementById("grokWd"), Wdv = document.getElementById("grokWdv"), out = document.getElementById("grokOut");
+      function render() {
+        var wd = +Wd.value; Wdv.textContent = (wd / 100).toFixed(2);
+        var grokStep = 0.85 - 0.6 * (wd / 100);          // fraction along log-time axis
+        var W = 460, H = 200, pad = 36;
+        function X(t) { return pad + t * (W - 2 * pad); }   // t in [0,1] = log steps
+        function Y(a) { return H - pad - a * (H - 2 * pad); }
+        function train(t) { return 1 - Math.exp(-18 * t); }
+        function test(t) { var k = 26; return 1 / (1 + Math.exp(-k * (t - grokStep))); }
+        function curve(fn, col, dash) {
+          var pts = []; for (var t = 0; t <= 1.0001; t += 0.01) pts.push(X(t).toFixed(1) + "," + Y(fn(t)).toFixed(1));
+          return "<polyline points='" + pts.join(" ") + "' fill='none' stroke='" + col + "' stroke-width='2.4' " + (dash ? "stroke-dasharray='5 4'" : "") + "/>";
+        }
+        var svg = "<svg width='100%' viewBox='0 0 " + W + " " + H + "' style='max-width:520px'>";
+        svg += "<rect x='" + pad + "' y='" + pad + "' width='" + (W - 2 * pad) + "' height='" + (H - 2 * pad) + "' fill='none' stroke='var(--border)'/>";
+        svg += curve(train, "var(--accent)", false);
+        svg += curve(test, "var(--accent-2)", true);
+        svg += "<line x1='" + X(grokStep) + "' y1='" + pad + "' x2='" + X(grokStep) + "' y2='" + (H - pad) + "' stroke='var(--muted)' stroke-dasharray='3 3'/>";
+        svg += "<text x='" + X(grokStep) + "' y='" + (pad - 4) + "' font-size='9' text-anchor='middle' fill='var(--muted)' font-family='sans-serif'>grok</text>";
+        svg += "<text x='" + (pad + 6) + "' y='" + (pad + 14) + "' font-size='10' fill='var(--accent)' font-family='sans-serif'>train acc</text>";
+        svg += "<text x='" + (pad + 6) + "' y='" + (pad + 28) + "' font-size='10' fill='var(--accent-2)' font-family='sans-serif'>test acc</text>";
+        svg += "<text x='" + (W / 2) + "' y='" + (H - 6) + "' font-size='10' text-anchor='middle' fill='var(--muted)' font-family='sans-serif'>training steps (log scale)</text>";
+        svg += "</svg>";
+        out.innerHTML = svg +
+          "<div style='font-family:var(--sans);font-size:.85rem;margin-top:4px'>Train fits almost immediately; test groks at the dashed line. Higher weight decay ⇒ earlier grokking (shorter description wins sooner).</div>";
+      }
+      Wd.oninput = render; render();
+    })();
+  </script>
+</body>
+</html>

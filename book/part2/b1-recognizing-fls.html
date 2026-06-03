@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>B.1 Recognizing formal languages, empirically</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/b1-recognizing-fls";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread B</span>
+    <h1>B.1 Recognizing formal languages, empirically</h1>
+    <p class="lead">Thread A proved what attention cannot do on arbitrarily long inputs. Bhattamishra, Ahuja &amp; Goyal ask the practical question instead: trained on realistic lengths, which formal languages do transformers actually learn? They give a construction showing attention can fake a counter, confirm it experimentally, and uncover a sharp surprise: unlike LSTMs, transformers master only a <em>subset</em> of the regular languages.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2009.11264 · source slug <code>bhattamishra_ability_limitations</code> · Bhattamishra, Ahuja &amp; Goyal (MSR India), EMNLP 2020</div>
+      <p class="claim">Transformers can recognize a subclass of counter languages (Dyck-1, Shuffle-Dyck, n-ary Boolean expressions) by implementing counting indirectly through self-attention, and trained models match this construction; yet, in contrast to LSTMs, they perform well only on a subset of regular languages, degrading on languages that require periodicity or modular counting (such as parity).</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2009.11264" target="_blank" rel="noopener">arXiv 2009.11264</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/02-regular-languages-and-automata.html">0.2 Automata</a>
+        <a class="chip" href="../foundations/04-counter-and-dyck.html">0.4 Counter &amp; Dyck</a>
+        <a class="chip" href="../foundations/07-logic-descriptive-complexity.html">0.7 Logic (star-free)</a>
+        <a class="chip" href="a1-hahn-limitations.html">A.1 Hahn's limits</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Hahn (<a href="a1-hahn-limitations.html">A.1</a>) showed transformers cannot recognize parity or Dyck-2 at <em>all</em> lengths. But that is an asymptotic, expressivity statement: it says nothing about a model trained on inputs of the sizes we actually use, and nothing about <em>learning</em>. Bhattamishra et al. fill exactly that gap, with experiments on more than 25 carefully chosen formal languages. The result matters because it relocates the question from "what is expressible in the limit" to "what does gradient descent learn at practical scale", and the two answers genuinely differ.</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(why this is not a contradiction of A.1)</span></div>
+      <p>Hahn's impossibility bites only for very long words and concerns expressive power. On practical-sized inputs, and as a question of trainability, the behavior is different: transformers learn some of these tasks well and fail others, and the pattern of success is the real content here.</p>
+    </div>
+
+    <h2>2 · The setup: counter languages and the encoder transformer</h2>
+    <p>The model is a small transformer with causal (positional) masking, so at step \(i\) it has read only \(s_1\cdots s_i\). Crucially, the experiment is <em>not</em> a single accept/reject bit at the end of the string. Following Gers &amp; Schmidhuber (2001) and Suzgun et al. (2019), they train on the <strong>next-symbol prediction</strong> task: at every position the model predicts the <em>set</em> of characters that may legally come next, and a model is said to <em>recognize</em> the language if it gets that set exactly right at every step (the task and loss are spelled out below). The languages of interest are <em>counter languages</em>, the class recognized by automata equipped with integer counters.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(counter languages, and where they sit)</span></div>
+      <p>A counter language is recognized by a finite-state controller augmented with one or more counters it can increment, decrement, and test against zero (<a href="../foundations/04-counter-and-dyck.html">0.4</a>). Counter languages strictly contain the regular languages and are strictly contained in the context-sensitive languages; they have a nonempty intersection with the context-free languages, but neither class contains the other. Dyck-1 (one bracket type), Shuffle-Dyck (interleaved independent bracket types), and n-ary Boolean expressions are the canonical examples.</p>
+    </div>
+    <figure class="paper-figure">
+      <img src="../assets/figures/b1-counter-venn.png" alt="Nested set diagram placing counter languages between regular and context-sensitive, overlapping context-free.">
+      <figcaption><span class="figsrc">Figure 1 · Bhattamishra, Ahuja &amp; Goyal, EMNLP 2020 · <a href="https://arxiv.org/abs/2009.11264" target="_blank" rel="noopener">arXiv:2009.11264</a></span> Where counter languages sit: a strict superset of the regular languages and a strict subset of the context-sensitive ones, with a nonempty but non-containing overlap with the context-free languages.</figcaption>
+    </figure>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(the recognition task: next-symbol prediction, and its loss)</span></div>
+      <p>The model only ever sees <em>positive</em> strings (members of the language), exactly like a language model. For an input \(s_1\cdots s_n\), at each step \(i\) it reads the prefix \(s_1\cdots s_i\) and must output the <strong>set of legal next symbols</strong>, every character that could validly appear at position \(i{+}1\) given that prefix. That target is a \(k\)-hot vector over the vocabulary (a 1 for each allowed continuation), and the model produces one independent probability per symbol via a <strong>sigmoid</strong> (multi-label, not a softmax over a single next token).</p>
+      <ul>
+        <li><strong>Training loss.</strong> Mean-squared error between the predicted probability vector and the \(k\)-hot target, summed over positions. (The authors report that binary cross-entropy gave similar results.)</li>
+        <li><strong>Evaluation.</strong> Predictions are thresholded at \(0.5\). A test string counts as correct iff the predicted legal-set matches the true legal-set at <em>every</em> step; accuracy is the fraction of strings that are fully correct. This is deliberately stringent: one wrong step anywhere fails the whole string, so the chance-level (&ldquo;null&rdquo;) accuracy is near 0, unlike a binary classifier where guessing scores about 50%.</li>
+        <li><strong>Why this is &ldquo;recognition&rdquo;.</strong> Perfect next-set prediction yields membership testing for free: feed an actual string and at each step check whether its real next symbol lies in the predicted legal-set; accept iff every step passes. So the model never emits an explicit accept/reject bit, yet recognizing the language reduces to doing this prefix-wise prediction perfectly.</li>
+      </ul>
+      <p>Concretely for <strong>Dyck-1</strong>: after the prefix <code>(()</code> the legal continuations are <code>(</code> or <code>)</code> (the count is positive, so a close is allowed but not forced), whereas after <code>(())</code> the legal set is <code>{(}</code> plus end-of-string (the count is back to 0, so <code>)</code> is now illegal). Getting that whole sequence of sets right, at every prefix, is what &ldquo;learning Dyck-1&rdquo; means here.</p>
+    </div>
+
+    <p>LSTMs were already known to recognize these by literally maintaining counters (<a href="e1-rnn-hierarchy.html">E.1</a>). The puzzle is that a transformer has no recurrence and recomputes from scratch at every position, so it cannot hold a counter directly. How could it possibly do Dyck-1?</p>
+
+    <h2>3 · The key idea: attention can fake a counter</h2>
+    <p>The trick is that a <em>sum</em> is just an unnormalized average, and an average is exactly what a uniform attention head computes. Assign value \(+1\) to an open bracket and \(-1\) to a close bracket; a head attending uniformly over the prefix returns the mean of those values, and multiplying by the prefix length recovers the running count \(\#( - \#)\). Membership in Dyck-1 is then a simple test on that quantity.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Bhattamishra et al. 2020, construction)</span></div>
+      <p>There is a transformer (with appropriate attention and positional setup) recognizing a subclass of counter languages, including Dyck-1, Shuffle-Dyck, and n-ary Boolean expressions, by using self-attention to implement the counter increments/decrements and zero-tests indirectly. The required depth and width are small and independent of input length.</p>
+    </div>
+    <div class="mathblock ex">
+      <div class="mb-h">Example <span class="mb-name">(Dyck-1 as a non-negativity test)</span></div>
+      <p>A string of brackets is in Dyck-1 iff its running count \(c_i = \#(\,-\,\#)\) over every prefix stays \(\ge 0\) and ends at \(c_n = 0\). Both conditions are read off the attention-computed count, so one or two layers suffice. Concretely, <code>(()(()))</code> is accepted (the count rises and returns to 0 without ever going negative), while <code>())(</code> is rejected (the count dips to &minus;1).</p>
+      <p><strong>Shuffle-Dyck-2</strong> runs one counter per bracket type in parallel and accepts iff <em>each</em> ends at 0: <code>([)]</code> is accepted (the round and square brackets are each balanced on their own, crossing is allowed) even though it is <em>not</em> in Dyck-2. <strong>n-ary Boolean expressions</strong> are valid formulas in <em>prefix</em> (Polish) notation over the operands <code>0</code>,<code>1</code> and operators of fixed arity, with no parentheses. With a unary <code>&sim;</code> (NOT) and a binary <code>&and;</code> (AND), <code>&and;&sim;01</code> is accepted (AND applied to &ldquo;NOT <code>0</code>&rdquo; and <code>1</code>) while <code>&sim;10</code> is rejected (the unary <code>&sim;</code> consumes one operand, leaving <code>0</code> stranded). One counter tracks how many more operands are still owed: each operator of arity \(r\) adds \(r-1\), each operand subtracts 1, and a string is well-formed iff that count never goes negative and ends at 0.</p>
+    </div>
+    <p>Experimentally, transformers generalize well on this counter subclass, and visualizing the learned intermediate representations shows a <em>strong correlation with the construction</em>: the model really does learn an attention-based counter, not a length-specific lookup. So far attention looks powerful.</p>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the surprise: only a subset of regular languages)</span></div>
+      <p>The regular languages are a <em>subset</em> of counter languages, so one might expect transformers to ace them. They do not. Performance is strong on star-free / counter-like regular languages but degrades as the language requires <strong>periodicity or modular counting</strong>, the structure that distinguishes non-star-free languages. Parity (count of 1s mod 2) and \((aa)^*\) are the hard cases. This lines up with the logic view (<a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>): attention is comfortable with first-order/counting structure but struggles with the modular, periodic structure, exactly the regime A.1's smoothness bound flags.</p>
+    </div>
+
+    <h3>The full battery: every language the paper tests</h3>
+    <p>The study spans more than two dozen languages in three families. The headline pattern is clean: the <strong>counter</strong> subclass and the <strong>star-free</strong> regular languages (especially at low dot-depth) are learned and generalize, while <strong>non-star-free</strong> languages (periodicity, modular counting) and higher-dot-depth star-free languages degrade. The "Class" column is the level tag from <a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>; hover examples are accept ✓ / reject ✗.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(the Tomita grammars)</span></div>
+      <p>The <strong>Tomita grammars</strong> are seven small regular languages over \(\{0,1\}\), introduced by Tomita (1982) as benchmarks for learning a finite automaton from labeled examples, and reused ever since as a standard test suite (including the RNN-extraction work this chapter builds on). They are: <strong>T1</strong> \(=1^{*}\); <strong>T2</strong> \(=(10)^{*}\); <strong>T3</strong> = no odd-length block of <code>1</code>s immediately followed by an odd-length block of <code>0</code>s; <strong>T4</strong> = no <code>000</code> substring; <strong>T5</strong> = an even number of <code>0</code>s and an even number of <code>1</code>s; <strong>T6</strong> = the difference \(\#0-\#1\) is a multiple of 3; <strong>T7</strong> \(=0^{*}1^{*}0^{*}1^{*}\).</p>
+      <p>The split that matters here is exactly the star-free boundary of <a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>: <strong>T1, T2, T4, T7 are star-free</strong> (no modular counting), and transformers generalize on them, whereas <strong>T3, T5, T6 are not star-free</strong> (T5 is two parity checks, T6 is counting mod 3), and they land transformers in the same hard regime as Parity.</p>
+    </div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Language</th><th>Definition (with a tiny example)</th><th>Class</th><th>Transformer (trained)</th></tr></thead>
+        <tbody>
+          <tr><td>Dyck-1</td><td>balanced brackets of one type; <code>[[]]</code> ✓, <code>][</code> ✗</td><td>counter (1 counter)</td><td>learns, generalizes</td></tr>
+          <tr><td>Shuffle-\(k\) (\(k=2,4,6\))</td><td>\(k\) bracket types, each balanced on its own, interleaving allowed; <code>([)]</code> ✓</td><td>counter (\(k\) counters)</td><td>learns, generalizes</td></tr>
+          <tr><td>\(n\)-ary Boolean expressions</td><td>well-formed prefix formulas; <code>&and;&sim;01</code> ✓, <code>&sim;10</code> ✗</td><td>counter (1 counter)</td><td>learns, generalizes</td></tr>
+          <tr><td>\(a^n b^n\)</td><td>equal a-block then b-block; <code>aabb</code> ✓, <code>aab</code> ✗</td><td>counter (1 counter); also CF</td><td>learns (counter task)</td></tr>
+          <tr><td>\(a^n b^n c^n\)</td><td>equal a, b, c blocks; <code>aabbcc</code> ✓</td><td>counter (2 counters); also CS</td><td>learns (counter task)</td></tr>
+          <tr><td>Tomita 1, 2, 4, 7</td><td><code>1*</code>; <code>(10)*</code>; no <code>000</code> substring; <code>0*1*0*1*</code></td><td>regular, star-free</td><td>generalizes</td></tr>
+          <tr><td>\(\mathcal{D}_1=(ab)^{*}\)</td><td>repeated <code>ab</code>; <code>abab</code> ✓, <code>aba</code> ✗</td><td>regular, star-free (dot-depth 1)</td><td>generalizes</td></tr>
+          <tr><td>\(\mathcal{D}_n=(a\,\mathcal{D}_{n-1}\,b)^{*}\) family</td><td>e.g. \(\mathcal{D}_2=(a(ab)^{*}b)^{*}\); star-free of dot-depth \(n\)</td><td>regular, star-free (dot-depth \(n\))</td><td>degrades as depth grows</td></tr>
+          <tr><td>Tomita 3, 5, 6</td><td>odd-run condition; even #0s and even #1s; \((\#0-\#1)\equiv 0 \bmod 3\)</td><td>regular, non-star-free</td><td>hard (modular counting)</td></tr>
+          <tr><td>Parity</td><td>even number of <code>1</code>s; <code>110101</code> ✓, <code>1011</code> ✗</td><td>regular, non-star-free (mod 2)</td><td>fails; needs positional encoding</td></tr>
+          <tr><td>\((aa)^{*}\), \((aaaa)^{*}\)</td><td>even / multiple-of-four length over one symbol; <code>aa</code> ✓, <code>aaa</code> ✗</td><td>regular, non-star-free (periodic)</td><td>fails without a matching periodic encoding</td></tr>
+          <tr><td>\((abab)^{*}\)</td><td>repeated <code>abab</code> block; periodicity 4</td><td>regular, non-star-free (periodic)</td><td>fails</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The dot-depth family is the sharpest probe: every \(\mathcal{D}_n\) is star-free, yet transformers generalize cleanly only at dot-depth 1 and fall off as the nested concatenation deepens. And for the periodic unary languages the paper isolates a striking dependence on position information: a plain self-attention head sees the <em>same</em> symbol at every step of \((aa)^{*}\), so without a periodic positional encoding it cannot recognize even short strings, and Parity (permutation-invariant) likewise needs positional encodings to be learned at all. Position encoding, not just depth or width, is part of what decides success here (picked up in <a href="../part4/43-training-techniques.html">4.3</a>).</p>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(exact numbers: position encoding decides the periodic cases)</span></div>
+      <p>The paper pins this down with an ablation on the unary periodic languages, reporting accuracy (%) on a within-training-length bin and a longer-length bin. With positional masking alone the model scores \(0.0\) on both \((aa)^{*}\) and \((aaaa)^{*}\) at both lengths; standard absolute and relative encodings stay near zero (at most \(6.7\)). A matched periodic encoding \(\cos(n\pi)\), whose period is 2, reaches \(100.0\) on \((aa)^{*}\) at both lengths but \(0.0\) on \((aaaa)^{*}\) (period 4, a mismatch). Trainable position embeddings hit \(100.0\) within the training lengths yet collapse to \(0.0\) on longer strings, since fixed-length embeddings cannot extrapolate. For these periodic cases, success is decided by whether the encoding's period matches the language, not by depth or width.</p>
+    </div>
+
+    <h3>See it: a counter is easy, parity is not</h3>
+    <p>The same uniform-attention statistic that nails Dyck-1 cannot pin down parity. Toggle the mode: in counter mode the running count gives a clean, robust decision; in parity mode the only thing a smooth average exposes is the <em>fraction</em> of 1s, which says nothing reliable about the count mod 2.</p>
+    <div class="widget" id="b1">
+      <div class="wtitle">🧮 What a uniform-attention head can read off</div>
+      <div class="whelp">Counter mode: brackets () with running count. Parity mode: bits 0/1 with fraction of 1s vs. the true parity.</div>
+      <div class="controls">
+        <button id="b1Counter" class="primary">Counter (Dyck-1)</button>
+        <button id="b1Parity">Periodic (parity)</button>
+        <button id="b1Rand">Random</button>
+      </div>
+      <input id="b1In" type="text" value="(()(()))" spellcheck="false"
+        style="font-family:var(--mono);padding:6px 8px;margin-top:8px;border-radius:7px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text);width:220px">
+      <div id="b1Out" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>It is not unbounded counting.</strong> The attention-counter works at finite precision and practical lengths; pushed to arbitrary length it hits the same precision wall as everything else (<a href="../foundations/06-circuit-complexity.html">0.6</a>).</li>
+      <li><strong>It does not overturn A.1.</strong> The periodic-language failures are consistent with Hahn; the contribution is mapping precisely <em>which</em> languages are learnable at practical scale.</li>
+      <li><strong>Positional encoding is not neutral.</strong> The paper finds positional masking and positional encoding both help, but in different ways; a transformer can even do Dyck-1 without positional encodings because counts are position-agnostic. The right positional choice is task-dependent, a theme developed in <a href="../part4/43-training-techniques.html">4.3</a>.</li>
+      <li><strong>Recognition, not transduction.</strong> The study is about deciding membership (via the next-symbol prediction task above), not generating or transforming strings.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The counter foundation.</strong> Dyck-1, Shuffle-Dyck, and counter machines are built in <a href="../foundations/04-counter-and-dyck.html">0.4</a>.</li>
+      <li><strong>The LSTM comparison.</strong> Why LSTMs count directly: <a href="e1-rnn-hierarchy.html">E.1</a>; the large-scale length-generalization version of this contrast: <a href="f1-chomsky-hierarchy.html">F.1</a>.</li>
+      <li><strong>The periodicity wall.</strong> The star-free / non-star-free divide is the logic story in <a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>, and the impossibility side is <a href="a1-hahn-limitations.html">A.1</a>.</li>
+      <li><strong>Bounded hierarchy.</strong> Yao et al.'s bounded-depth Dyck construction (<a href="b3-bounded-hierarchical.html">B.3</a>) is the multi-bracket sequel to the Dyck-1 counter here.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That transformers fake a counter by reading a count off a uniform attention head (a sum is an unnormalized average), which lets them learn Dyck-1, Shuffle-Dyck, and n-ary Boolean expressions, with learned representations matching the construction. But unlike LSTMs they handle only a subset of the regular languages: counting/star-free structure is easy, while periodicity and modular counting (parity, \((aa)^*\)) degrade, consistent with A.1 and the star-free boundary. The lesson: at practical scale, attention is a counter, not a finite-state machine.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var mode = "counter";
+      var inp = document.getElementById("b1In"), out = document.getElementById("b1Out");
+      function chip(txt, bg) {
+        return "<span style='display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;margin:1px;border-radius:5px;background:" +
+          bg + ";color:#fff;font-family:var(--mono);font-size:.7rem;font-weight:700'>" + txt + "</span>";
+      }
+      function renderCounter() {
+        var s = inp.value.replace(/[^()]/g, ""), c = 0, ok = true, row = "", cells = "";
+        for (var i = 0; i < s.length; i++) {
+          c += s[i] === "(" ? 1 : -1;
+          if (c < 0) ok = false;
+          cells += "<span style='display:inline-flex;flex-direction:column;align-items:center'>" + chip(s[i], "var(--muted)") + chip(c, c < 0 ? "#ef4444" : "var(--accent)") + "</span>";
+        }
+        var member = ok && c === 0;
+        out.innerHTML =
+          "<div style='font-family:var(--sans);font-size:.78rem;color:var(--muted);margin-bottom:4px'>symbol / running count c = #( − #)</div>" +
+          "<div style='line-height:1.4'>" + cells + "</div>" +
+          "<div style='margin-top:8px'><span style='display:inline-block;padding:4px 10px;border-radius:6px;font-weight:700;color:#fff;background:" +
+          (member ? "var(--accent)" : "#ef4444") + "'>" + (member ? "∈ Dyck-1" : "∉ Dyck-1") + "</span> " +
+          "<span style='font-family:var(--sans);font-size:.8rem;color:var(--muted)'>" +
+          "decision = (count never &lt; 0) and (final count = 0). Both are read straight off the attention-computed count.</span></div>";
+      }
+      function renderParity() {
+        var s = inp.value.replace(/[^01]/g, ""), ones = 0, row = "";
+        for (var i = 0; i < s.length; i++) { ones += s[i] === "1" ? 1 : 0; row += chip(s[i], s[i] === "1" ? "var(--accent)" : "var(--bg-elev)"); }
+        var n = s.length || 1, frac = (ones / n).toFixed(2), par = ones % 2;
+        out.innerHTML =
+          "<div style='line-height:1.8'>" + row + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.82rem;margin-top:8px'>" +
+          "what a smooth head exposes: fraction of 1s = <strong>" + frac + "</strong><br>" +
+          "what parity needs: #1 mod 2 = <strong>" + par + "</strong> " +
+          "<span style='color:var(--muted)'>(flip any single bit and the fraction barely moves but the parity flips, the A.1 obstruction)</span></div>";
+      }
+      function render() { mode === "counter" ? renderCounter() : renderParity(); }
+      document.getElementById("b1Counter").onclick = function () {
+        mode = "counter"; this.classList.add("primary"); document.getElementById("b1Parity").classList.remove("primary");
+        inp.value = "(()(()))"; render();
+      };
+      document.getElementById("b1Parity").onclick = function () {
+        mode = "parity"; this.classList.add("primary"); document.getElementById("b1Counter").classList.remove("primary");
+        inp.value = "1011010"; render();
+      };
+      document.getElementById("b1Rand").onclick = function () {
+        if (mode === "counter") {
+          var depth = 0, s = "", steps = 8 + Math.floor(Math.random() * 6);
+          for (var i = 0; i < steps; i++) { if (depth > 0 && (Math.random() < 0.5 || s.length > steps)) { s += ")"; depth--; } else { s += "("; depth++; } }
+          while (depth-- > 0) s += ")";
+          inp.value = s;
+        } else {
+          var n = 6 + Math.floor(Math.random() * 6), a = "";
+          for (var i = 0; i < n; i++) a += Math.round(Math.random());
+          inp.value = a;
+        }
+        render();
+      };
+      inp.oninput = render;
+      render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F.5 Recognizers, not proxies (FLaRe)</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/f5-recognizers-flare";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread F</span>
+    <h1>F.5 Recognizers, not proxies (FLaRe)</h1>
+    <p class="lead">Formal language theory is about <em>recognizers</em>: machines that read a string and answer "is this in the language?" But most empirical work tests <em>proxies</em> (language modeling, sequence transduction). Butoi et al. close that gap, training networks directly as string classifiers across the Chomsky hierarchy, and release the FLaRe benchmark.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2411.07107 · source slug <code>butoi_flare_recognizers</code> · Butoi, Khalighinejad, Svete, Valvoda, Cotterell &amp; DuSell, ICLR 2025 (ETH Zürich)</div>
+      <p class="claim">When you test architectures the way the theory actually defines them, as binary recognizers of strings rather than on proxy tasks, RNNs and LSTMs often outperform transformers across the Chomsky hierarchy, and auxiliary objectives like language modeling help unevenly. The paper provides a general training recipe and the FLaRe benchmark.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2411.07107" target="_blank" rel="noopener">arXiv 2411.07107</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/03-chomsky-hierarchy.html">0.3 Chomsky hierarchy</a>
+        <a class="chip" href="b1-recognizing-fls.html">B.1 Recognizing FLs</a>
+        <a class="chip" href="f1-chomsky-hierarchy.html">F.1 Neural nets &amp; the hierarchy</a>
+        <a class="chip" href="../part4/42-tasks-and-data.html">4.2 Tasks &amp; data</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Thread A and Thread B make precise claims of the form "this architecture cannot recognize that language". A <span class="term" data-tip="A machine that takes a complete string and outputs a single bit: accept (the string is in the language) or reject.">recognizer</span> is the object those claims are about. Yet when we go to test them, we usually train a <em>language model</em> (predict the next token) or a <em>transducer</em> (map input to output) and eyeball whether it "looks like" it learned the language. Those are proxies, similar only in an informal sense, so a positive or negative result may not actually bear on the theorem it is cited for. This paper insists on testing the real object, and the methodological fix changes the empirical leaderboard.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/f5-flare.png" alt="Summary of empirical expressivity results: dots represent languages across the Chomsky hierarchy, with recognition performance for RNN, LSTM and transformer.">
+      <figcaption><span class="figsrc">Figure 1 · Butoi, Khalighinejad, Svete, Valvoda, Cotterell &amp; DuSell, ICLR 2025 · <a href="https://arxiv.org/abs/2411.07107" target="_blank" rel="noopener">arXiv:2411.07107</a></span> A summary of the empirical expressivity results: each dot is a language, placed by class, with recognition outcomes for the three architectures. The picture is the recognizer-correct counterpart to the proxy-based maps elsewhere in Thread F.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>The task is binary classification: given a string \(w\), output whether \(w\in L\). Training this properly needs <em>negative</em> examples (strings not in \(L\)) as well as positives, balanced across lengths, otherwise a classifier can cheat on length or surface statistics. For \(L=a^n b^n\), a positive is <code>aabb</code> and a good <em>near-miss</em> negative is <code>aabbb</code> (same alphabet and length range, off by one count), not an obviously-different string like <code>ba</code>.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(length-controlled sampling)</span></div>
+      <p>To build a fair recognition dataset, one must sample positive and negative strings with controlled length distributions. The authors extend a length-controlled sampling algorithm (Snæbjarnarson et al. 2025) for regular languages, so that train and test sets span a wide length range (results are reported up to length \(500\)) without the model exploiting a length shortcut.</p>
+    </div>
+    <p>Three architectures are trained as recognizers: a <strong>simple RNN</strong>, an <strong>LSTM</strong>, and a <strong>causally-masked transformer</strong>, on a battery of languages drawn from across the Chomsky hierarchy (regular, context-free, and beyond). Auxiliary training objectives (for instance, an added language-modeling loss) are tested as a lever.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(what the models train on, and what the accuracy measures)</span></div>
+      <ul>
+        <li><strong>Models.</strong> A simple RNN, an LSTM, and a causally-masked transformer, each with 5 layers and the hidden width auto-tuned so every model has about 64k parameters (the transformer uses 8 heads per layer, feed-forward width \(4d\), sinusoidal positions, and a leading <code>bos</code> token).</li>
+        <li><strong>Training data (one dataset per language).</strong> A class-balanced set of (string, label) pairs, roughly 50% in \(L\) and 50% out, with all <em>training</em> string lengths in \([0,40]\) (about 10k strings per epoch). Positives are length-controlled samples from \(L\); negatives are made <em>without</em> language-specific rules: half are uniformly random strings, half are <em>adversarial</em> near-misses, a positive example perturbed by a few random edits (insert / delete / substitute, count drawn from a geometric favoring small edits) and re-checked to be a true non-member.</li>
+        <li><strong>Training objective.</strong> Minimize the <strong>binary cross-entropy</strong> of a recognition head, one accept/reject bit for the whole string. Two optional auxiliary losses (a language-modeling term and a next-symbol-prediction term) are tested in a multi-task setup, but plain recognition is most often the best objective.</li>
+        <li><strong>Accuracy (the number in the table).</strong> The fraction of <em>held-out</em> strings classified correctly (in \(L\) vs. not), on a test set of 5,010 strings with lengths in \([0,500]\) (about 10 per length). Because training tops out at length 40, this score is really a <strong>length-generalization</strong> test: train short, test up to \(12.5\times\) longer.</li>
+        <li><strong>Two readings of the score.</strong> <em>Inductive bias</em> = mean accuracy over 10 runs, using a short validation set (lengths \(\le 40\)); <em>expressivity</em> = the maximum accuracy over all 40 models (10 runs \(\times\) 4 loss variants), using a longer validation set (lengths \(\le 80\)). The table below reports the expressivity figure.</li>
+      </ul>
+    </div>
+
+    <h2>3 · The key idea: test the real object, and the ranking flips</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Findings <span class="mb-name">(Butoi et al. 2025)</span></div>
+      <ul>
+        <li><strong>Recurrence often wins.</strong> Tested as recognizers, the RNN and LSTM frequently <em>outperform</em> the transformer, the opposite of the impression left by many proxy-task studies. Genuine sequential state tracking is exactly what recognition of many of these languages rewards.</li>
+        <li><strong>Auxiliary objectives help unevenly.</strong> Adding objectives like language modeling can improve recognition, but no single objective helps uniformly across languages and architectures, there is no free lunch.</li>
+        <li><strong>A reusable benchmark.</strong> The datasets are released as <strong>FLaRe</strong> (Formal Language Recognition), with code, so future expressivity claims can be tested on recognizers rather than proxies.</li>
+      </ul>
+    </div>
+    <p>Concretely, the study trains three architectures (each about \(64\)k parameters, \(5\) layers, \(10\)k training strings of length \(\le 40\)) and tests recognition accuracy on strings up to length \(500\). The RNN and LSTM beat the transformer on most of the \(18\) languages: in the inductive-bias setting the transformer is best only on Even Pairs, First, and Majority, and in the expressivity setting (best of all runs) it is never the sole winner.</p>
+
+    <h3>The full battery: all 18 FLaRe languages</h3>
+    <p>The benchmark spans the Chomsky hierarchy. Classes are \(\mathrm{R}\) (regular), \(\mathrm{DCF}\) (deterministic context-free), \(\mathrm{CF}\) (nondeterministic context-free), and \(\mathrm{CS}\) (context-sensitive); the three score columns are the <em>expressivity</em> (best-of-runs) accuracies, with an example positive string in the definition.</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th>Language</th><th>Class</th><th>What the task is (example)</th><th>Tf</th><th>RNN</th><th>LSTM</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Even Pairs</td><td>R</td><td>count of <code>01</code> plus <code>10</code> substrings is even, i.e. first and last symbol match (<code>010110</code>)</td><td>1.00</td><td>1.00</td><td>1.00</td></tr>
+          <tr><td>Repeat 01</td><td>R</td><td>strings of the form \((\texttt{01})^n\) (<code>010101</code>)</td><td>0.86</td><td>1.00</td><td>1.00</td></tr>
+          <tr><td>Parity</td><td>R</td><td>odd number of <code>1</code>s (<code>11011001</code>)</td><td>0.60</td><td>1.00</td><td>1.00</td></tr>
+          <tr><td>Cycle Navigation</td><td>R</td><td>moves <code>&lt;</code> <code>&gt;</code> <code>=</code> on a 5-state cycle, then the final state (<code>&gt;&gt;=&lt;&gt;2</code>)</td><td>0.93</td><td>0.93</td><td>0.93</td></tr>
+          <tr><td>Modular Arithmetic</td><td>R</td><td>expression over \(\{0,\ldots,4\}\) with \(+,-,\times\) (equal precedence), then the result mod 5 (<code>1-3×2=1</code>)</td><td>0.88</td><td>1.00</td><td>1.00</td></tr>
+          <tr><td>Dyck-(2,3)</td><td>R</td><td>balanced brackets, 2 types, maximum nesting depth 3 (<code>[()([])]()</code>)</td><td>0.82</td><td>1.00</td><td>0.98</td></tr>
+          <tr><td>First</td><td>R</td><td>strings that begin with <code>1</code> (<code>100010</code>)</td><td>1.00</td><td>1.00</td><td>1.00</td></tr>
+          <tr><td>Majority</td><td>DCF</td><td>more <code>1</code>s than <code>0</code>s (<code>101101</code>)</td><td>1.00</td><td>0.95</td><td>1.00</td></tr>
+          <tr><td>Stack Manipulation</td><td>DCF</td><td>a stack, a sequence of push/pop operations, and the resulting stack (<code>011 pop =10</code>)</td><td>0.87</td><td>0.93</td><td>0.91</td></tr>
+          <tr><td>Marked Reversal</td><td>DCF</td><td>\(w\,\texttt{\#}\,w^R\) (<code>001#100</code>)</td><td>0.87</td><td>0.95</td><td>0.95</td></tr>
+          <tr><td>Unmarked Reversal</td><td>CF</td><td>\(w\,w^R\) with no separator (<code>001100</code>)</td><td>0.63</td><td>0.81</td><td>0.88</td></tr>
+          <tr><td>Marked Copy</td><td>CS</td><td>\(w\,\texttt{\#}\,w\) (<code>001#001</code>)</td><td>0.86</td><td>0.95</td><td>0.95</td></tr>
+          <tr><td>Missing Duplicate</td><td>CS</td><td>\(ww\) with one <code>1</code> blanked out, recover the missing symbol (<code>1_011101</code>)</td><td>0.86</td><td>0.95</td><td>0.94</td></tr>
+          <tr><td>Odds First</td><td>CS</td><td>reorder an interleaved string into its odd-index then even-index symbols (<code>01010=00011</code>)</td><td>0.86</td><td>0.95</td><td>0.96</td></tr>
+          <tr><td>Binary Addition</td><td>CS</td><td>\(\langle x\rangle\,\texttt{+}\,\langle y\rangle\,\texttt{=}\,\langle x+y\rangle\) with zero-padding (<code>110+01=10100</code>)</td><td>0.88</td><td>0.92</td><td>0.92</td></tr>
+          <tr><td>Binary Multiplication</td><td>CS</td><td>\(\langle x\rangle\,\texttt{×}\,\langle y\rangle\,\texttt{=}\,\langle xy\rangle\) (<code>110×0100=011</code>)</td><td>0.92</td><td>0.92</td><td>0.92</td></tr>
+          <tr><td>Compute Sqrt</td><td>CS</td><td>\(\langle x\rangle\,\texttt{=}\,\langle\lfloor\sqrt{x}\rfloor\rangle\) (<code>01010=1100</code>)</td><td>0.86</td><td>0.89</td><td>0.89</td></tr>
+          <tr><td>Bucket Sort</td><td>CS</td><td>a sequence over \(\{1,\ldots,5\}\), then <code>#</code> and the sorted sequence (<code>45134#13445</code>)</td><td>0.88</td><td>0.96</td><td>0.83</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>These are best-of-runs (expressivity) accuracies; the paper also reports lower mean (inductive-bias) scores, but the architecture ranking is remarkably stable between the two. Parity is the sharpest case: the transformer never clears \(0.60\) while both recurrent models hit \(1.00\), matching the known result that attention struggles on high-sensitivity languages where flipping one bit flips the label. The regular block is chosen largely to probe sensitivity (Parity and Repeat 01 are high-sensitivity and sink the transformer; Even Pairs and First are low-sensitivity and easy for it), while the DCF, CF, and CS tasks probe genuine memory: stacks, reversal, copy, and arithmetic.</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(why the proxy gap matters)</span></div>
+      <p>A transformer can look great at <em>generating</em> Dyck-like strings yet be a worse <em>recognizer</em> than an LSTM, because generation and classification reward different computations (see recognition vs. transduction in <a href="../part4/42-tasks-and-data.html">4.2</a>). Citing a generation experiment as evidence for a recognition theorem is the slippage this paper removes. It is the empirical-methodology companion to the expressivity theory of Threads A, B, E.</p>
+    </div>
+
+    <h3>See it: a recognizer needs negatives too</h3>
+    <p>A recognizer must accept strings in the language and reject those outside it. Generate positives and negatives for a language and classify them; notice that without near-miss negatives the task would be trivially gameable, which is why length-controlled sampling matters.</p>
+    <div class="widget" id="rec">
+      <div class="wtitle">✅ Binary recognizer: accept / reject</div>
+      <div class="whelp">A correct recognizer separates members from near-miss non-members across lengths.</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">language:
+          <select id="recL" style="font-family:var(--mono);padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+            <option value="anbn">aⁿbⁿ (context-free)</option>
+            <option value="dyck">Dyck-1 (balanced ())</option>
+            <option value="parity">parity (even # of 1s)</option>
+          </select>
+        </label>
+        <button id="recPos" class="primary">Sample member</button>
+        <button id="recNeg">Sample non-member</button>
+      </div>
+      <div id="recOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not "RNNs are universally better".</strong> The win is on recognition of these formal languages at the tested scales; it is not a claim about large-scale natural language.</li>
+      <li><strong>Not a new expressivity theorem.</strong> It is a methodology and benchmark for testing existing theory soundly, not a fresh upper/lower bound.</li>
+      <li><strong>Length-controlled sampling has scope.</strong> The efficient sampler is developed for regular languages; harder classes need their own sampling care.</li>
+      <li><strong>Recognition is one lens.</strong> Generation and transduction remain legitimate questions; the point is to match the experiment to the claim.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Proxy vs. recognizer.</strong> Sharpens the empirical maps of <a href="f1-chomsky-hierarchy.html">F.1</a> (Delétang, sequence prediction) and the recognition study of <a href="b1-recognizing-fls.html">B.1</a>.</li>
+      <li><strong>Recurrence advantage.</strong> The RNN/LSTM strength aligns with the formal RNN hierarchy of <a href="e1-rnn-hierarchy.html">E.1</a> and dynamic counting (<code>suzgun_lstm_dynamic_counting</code>).</li>
+      <li><strong>Task design.</strong> A direct lesson for <a href="../part4/42-tasks-and-data.html">4.2</a> (recognition vs. transduction, sampling pitfalls, splits).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Formal-language claims are about recognizers, so they should be tested on recognizers. Training RNNs, LSTMs and a transformer as balanced binary string classifiers (with length-controlled sampling) flips the usual ranking: recurrence often beats attention, and auxiliary objectives help unevenly. FLaRe packages this as a benchmark for sound empirical testing.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var L = document.getElementById("recL"), out = document.getElementById("recOut");
+      function rint(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+      function member(lang) {
+        if (lang === "anbn") { var n = rint(1, 6); return "a".repeat(n) + "b".repeat(n); }
+        if (lang === "dyck") { var s = "", d = 0, len = rint(2, 5); for (var i = 0; i < len; i++) { s += "()"; } return s; }
+        var k = rint(0, 4) * 2, s2 = ""; for (var i = 0; i < k; i++) s2 += "1"; for (var j = 0; j < rint(0, 3); j++) s2 += "0"; return s2.split("").sort(function () { return Math.random() - .5; }).join("") || "0";
+      }
+      function nonmember(lang) {
+        if (lang === "anbn") { var n = rint(1, 5); return "a".repeat(n) + "b".repeat(n + (Math.random() < .5 ? 1 : -1 || 1)); }
+        if (lang === "dyck") { return Math.random() < .5 ? "(()" : "())("; }
+        var k = rint(0, 3) * 2 + 1, s2 = ""; for (var i = 0; i < k; i++) s2 += "1"; for (var j = 0; j < rint(0, 3); j++) s2 += "0"; return s2;
+      }
+      function accepts(lang, w) {
+        if (lang === "anbn") return /^a*b*$/.test(w) && (w.match(/a/g) || []).length === (w.match(/b/g) || []).length && w.indexOf("ba") === -1;
+        if (lang === "dyck") { var d = 0; for (var c of w) { if (c === "(") d++; else if (c === ")") { d--; if (d < 0) return false; } } return d === 0; }
+        return ((w.match(/1/g) || []).length % 2) === 0;
+      }
+      function show(w) {
+        var lang = L.value, ok = accepts(lang, w);
+        out.innerHTML = "<div style='font-family:var(--mono);font-size:1rem;margin-bottom:6px'>“" + (w || "ε") + "”</div>" +
+          "<span style='display:inline-block;padding:4px 12px;border-radius:8px;font-family:var(--sans);font-weight:700;font-size:.85rem;background:" +
+          (ok ? "rgba(13,148,136,.15);color:var(--accent-2)" : "rgba(220,38,38,.12);color:#dc2626") + "'>" +
+          (ok ? "ACCEPT (in language)" : "REJECT (not in language)") + "</span>";
+      }
+      document.getElementById("recPos").onclick = function () { show(member(L.value)); };
+      document.getElementById("recNeg").onclick = function () { show(nonmember(L.value)); };
+      L.onchange = function () { out.innerHTML = "<span style='color:var(--muted)'>sample a string</span>"; };
+      out.innerHTML = "<span style='color:var(--muted)'>sample a string</span>";
+    })();
+  </script>
+</body>
+</html>

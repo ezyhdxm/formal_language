@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>0.3.1 Context-free languages &amp; pushdown automata</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "foundations/03a-context-free-languages";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part 0 · Foundations</span>
+    <h1>0.3.1 Context-free languages &amp; pushdown automata</h1>
+    <p class="lead">The second rung of the <a href="03-chomsky-hierarchy.html">Chomsky hierarchy</a>. Context-free languages (CFLs) are exactly what you get when a finite-state controller is given one <strong>stack</strong>, enough memory to match nested structure, which is why they model brackets, arithmetic, and the skeleton of programming languages.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="02-regular-languages-and-automata.html">0.2 Automata</a>
+        <a class="chip" href="03-chomsky-hierarchy.html">0.3 Grammars &amp; the hierarchy</a>
+      </div>
+    </div>
+
+    <h2>Context-free grammars, precisely</h2>
+    <p>A <strong>context-free grammar</strong> (CFG) is a grammar \(G=(V,T,P,S)\), variables \(V\), terminals \(T\), productions \(P\), start symbol \(S\), in which <em>every</em> production has the restricted form</p>
+    <p style="text-align:center">\[ A \to \alpha, \qquad A \in V,\ \alpha \in (V \cup T)^{*}. \]</p>
+    <p>That is, the left-hand side is a <em>single</em> variable, rewritten regardless of its neighbours, hence "context-free" (Hopcroft–Motwani–Ullman, §5.1, "Definition of Context-Free Grammars"; Delétang et al., Table 1). Strings are produced by a <strong>derivation</strong>, applying productions step by step (written \(\Rightarrow\)); expanding the leftmost variable at each step gives a <em>leftmost derivation</em> (HMU §5.1.4). The <strong>language of the grammar</strong> \(L(G)\) is the set of terminal strings derivable from \(S\) (HMU §5.1.5).</p>
+
+    <div class="callout">
+      <div class="ct">★ Two canonical CFLs</div>
+      <ul>
+        <li>\(\{a^n b^n : n \ge 0\}\) via \(S \to aSb \mid \varepsilon\), the equal-count language from §0.3, impossible for a finite automaton.</li>
+        <li>The <strong>balanced-bracket (Dyck)</strong> language via \(S \to (S)\,S \mid \varepsilon\). Delétang et al. give the closely related <em>palindrome</em> grammar \(P \to \varepsilon \mid 0 \mid 1 \mid 0P0 \mid 1P1\) and note it is "not regular, since the right-hand side contains a variable enclosed by two terminal symbols, but context-free, since the left-hand side consists of a single nonterminal symbol" (Delétang et al., §3).</li>
+      </ul>
+    </div>
+
+    <h2>The machine: a pushdown automaton</h2>
+    <p>The automaton matching CFGs is the <strong>pushdown automaton</strong> (PDA): a finite-state controller plus a single <strong>stack</strong>, of which only the top entry is accessible (HMU §6.1, "Definition of the Pushdown Automaton"; Delétang et al., Table 1, memory column). A PDA reads a symbol, pops/pushes the stack, and changes state. A string is accepted either by reaching a <em>final state</em> or by <em>emptying the stack</em>, two conventions that recognize the same class (HMU §6.2).</p>
+    <p>The stack is the whole story: it is a last-in-first-out memory that can grow without bound, so it can "remember" how deep we are inside a nested structure. The widget below is exactly a PDA's stack, watch its height track the bracket nesting.</p>
+
+    <div data-widget="dyck">
+      <script type="application/json">{ "sample": "(()(()))", "pairs": { "(": ")", "[": "]" } }</script>
+    </div>
+
+    <div class="callout tip">
+      <div class="ct">Deterministic vs. nondeterministic</div>
+      <p>Unlike finite automata, nondeterministic PDAs are <em>strictly</em> more powerful than deterministic ones: some CFLs are recognized only by a nondeterministic PDA. Delétang et al. therefore distinguish <strong>deterministic context-free (DCF)</strong> from <strong>nondeterministic context-free (NDCF)</strong> languages, "since nondeterministic push-down automata can recognize some CF languages that deterministic PDAs cannot" (§3).</p>
+    </div>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(recognizing a CFL is a dynamic program: CYK)</span></div>
+      <p>Deciding whether a string is in a context-free language is not done by guessing a derivation; it is done by <strong>dynamic programming</strong>, and it is the context-free instance of the unifying picture in <a href="03-chomsky-hierarchy.html">§0.3</a>: <em>the shape of the recurrence is the machine</em>. The <span class="term" data-tip="Cocke–Younger–Kasami: an O(n^3) bottom-up parser that fills a triangular table of which nonterminals can generate each substring.">CYK</span> algorithm fills a triangular table whose cell \((i,j)\) lists every nonterminal that can generate the substring from position \(i\) to \(j\), each cell built by combining two shorter, already-computed spans, the span recurrence \(d_{i,j}=\bigvee_k d_{i,k}\otimes d_{k,j}\). (Compare the regular case, whose DP is the flat left-to-right scan \(d_i=\delta(d_{i-1},x_i)\) of a DFA.) Membership is then "does \(S\) appear in the top cell?". This matters later: a transformer trained on a CFG learns attention that combines <em>adjacent constituent boundaries</em>, exactly the "merge two sub-spans" move of CYK, the mechanism dissected in <a href="../part2/h5-cfg-probing.html">H.5</a>, and the same DP lens measures what chain-of-thought buys a transformer in <a href="../part2/d3-chain-of-thought.html">D.3</a>.</p>
+    </div>
+
+    <h2>The limit of one stack: the pumping lemma</h2>
+    <p>A stack lets you match <em>two</em> things (open/close), but not three at once. The <strong>pumping lemma for context-free languages</strong> (Hopcroft–Motwani–Ullman §7.2, Theorem 7.18) makes this precise. Where the regular pumping lemma of §0.2 pumps a string in <em>one</em> place, this one pumps in <em>two</em> coupled places \(v\) and \(x\), the signature of a single stack.</p>
+
+    <div class="mathblock lem">
+      <div class="mb-h">Lemma <span class="mb-name">(Pumping Lemma for Context-Free Languages)</span></div>
+      <p>Let \(L\) be a context-free language. Then there is a constant \(n\) (the <strong>pumping length</strong>, depending only on \(L\)) such that every string \(z \in L\) with \(|z| \ge n\) can be written as</p>
+      <p style="text-align:center">\[ z = u\,v\,w\,x\,y \]</p>
+      <p>subject to all three conditions:</p>
+      <ol>
+        <li>\(|vwx| \le n\)&nbsp;&nbsp;(the pumped region is short);</li>
+        <li>\(vx \neq \varepsilon\)&nbsp;&nbsp;(at least one of \(v, x\) is non-empty); and</li>
+        <li>\(u\,v^{i}\,w\,x^{i}\,y \in L\)&nbsp;&nbsp;for every \(i \ge 0\).</li>
+      </ol>
+    </div>
+
+    <details class="proof">
+      <summary>Show the proof (parse-tree argument, after HMU §7.2)</summary>
+      <div class="proof-body">
+        <p>Since \(L\) is context-free, fix a grammar \(G\) for \(L\) in <strong>Chomsky Normal Form</strong>, every production is \(A \to BC\) (two variables) or \(A \to a\) (one terminal); HMU §7.1 shows every CFL has such a grammar. Let \(m\) be the number of variables of \(G\), and choose the pumping length</p>
+        <p style="text-align:center">\[ n = 2^{m}. \]</p>
+        <p><strong>A fact about CNF parse trees.</strong> If a parse tree of \(G\) has a longest root-to-leaf path with \(h\) edges, then its yield (the terminal string at the leaves) has length at most \(2^{\,h-1}\). This follows by induction on \(h\): each internal node is binary (rule \(A\to BC\)) except the last step \(A\to a\), so the number of leaves at most doubles per level.</p>
+        <p><strong>Finding a repeated variable.</strong> Take any \(z \in L\) with \(|z| \ge n = 2^{m}\), and let \(T\) be a parse tree for \(z\). By the fact above (contrapositive), \(|z| \ge 2^{m}\) forces \(T\) to have a path with at least \(m+1\) edges, hence at least \(m+1\) <em>variable</em> nodes on it (the final node is a terminal leaf). Among the lowest \(m+1\) variables on this longest path there are \(m+1\) occurrences but only \(m\) distinct variable names, so by the <strong>pigeonhole principle</strong> two of them carry the same variable \(A\). Call the higher occurrence \(A_1\) and the lower (nested) one \(A_2\).</p>
+        <p><strong>The decomposition.</strong> The subtree rooted at \(A_1\) yields some string, which we split as \(v\,w\,x\), where \(w\) is precisely the yield of the inner subtree rooted at \(A_2\). The remaining terminals, derived outside \(A_1\), form \(u\) on the left and \(y\) on the right, so the whole yield is \(z = u\,v\,w\,x\,y\). Because both occurrences are labelled \(A\), the grammar gives the derivations</p>
+        <p style="text-align:center">\[ S \stackrel{*}{\Rightarrow} u\,A\,y, \qquad A \stackrel{*}{\Rightarrow} v\,A\,x, \qquad A \stackrel{*}{\Rightarrow} w. \]</p>
+        <p><strong>Condition 3.</strong> Using \(A \stackrel{*}{\Rightarrow} vAx\) exactly \(i\) times and then finishing with \(A \stackrel{*}{\Rightarrow} w\) gives \(S \stackrel{*}{\Rightarrow} u\,v^{i}\,w\,x^{i}\,y\) for every \(i \ge 0\) (the case \(i=0\) uses \(A \stackrel{*}{\Rightarrow} w\) directly). Hence \(u v^{i} w x^{i} y \in L\).</p>
+        <p><strong>Condition 1.</strong> By choosing \(A_1\) among the lowest \(m+1\) variables of the longest path, the subtree at \(A_1\) has height at most \(m+1\), so its yield satisfies \(|vwx| \le 2^{m} = n\).</p>
+        <p><strong>Condition 2.</strong> At \(A_1\) the production (being CNF) is \(A \to BC\). The inner occurrence \(A_2\) lies in the subtree of just one of \(B, C\); the other child still derives a non-empty terminal string, which lands inside \(v\) or \(x\). Therefore \(vx \neq \varepsilon\).</p>
+        <p class="qed">∎</p>
+      </div>
+    </details>
+
+    <p>The lemma is used in its <strong>contrapositive</strong> form to prove a language is <em>not</em> context-free. The headline separation between this rung and the next:</p>
+    <p style="text-align:center">\(\{a^n b^n c^n\}\) is <strong>not</strong> context-free.</p>
+
+    <details class="proof">
+      <summary>Show: why \(a^n b^n c^n\) fails the pumping lemma</summary>
+      <div class="proof-body">
+        <p>Suppose for contradiction \(L = \{a^n b^n c^n : n \ge 0\}\) were context-free, with pumping length \(n\). Pick \(z = a^{n} b^{n} c^{n} \in L\); then \(|z| = 3n \ge n\), so the lemma applies and \(z = uvwxy\) with \(|vwx| \le n\) and \(vx \neq \varepsilon\).</p>
+        <p>Because \(|vwx| \le n\), the window \(vwx\) is too short to reach from the \(a\)-block to the \(c\)-block (they are \(n\) symbols apart). So \(vx\) consists of symbols from <em>at most two</em> of the three blocks. Now pump to \(i = 2\): the string \(u v^{2} w x^{2} y\) adds symbols to at most two of the three letters, so the counts of \(a\)'s, \(b\)'s, and \(c\)'s can no longer all be equal.</p>
+        <p>Hence \(u v^{2} w x^{2} y \notin L\), contradicting condition 3. Therefore \(L\) is not context-free.</p>
+        <p class="qed">∎</p>
+      </div>
+    </details>
+
+    <p>Three matched counts exceed a single stack, so \(\{a^n b^n c^n\}\) sits on the next rung up, <a href="03b-context-sensitive-languages.html">context-sensitive</a>.</p>
+
+    <h2>Where this lands for neural networks</h2>
+    <p>CFLs, especially Dyck, are the proving ground for sequence models:</p>
+    <ul>
+      <li><strong>Transformers, bounded nesting.</strong> Yao et al. (2021) prove self-attention networks <em>can</em> process Dyck languages of <em>bounded</em> nesting depth (\(\text{Dyck}_{k,D}\)) using only \(O(\log n)\) layers/width, bounded hierarchy suffices for natural-language-like structure (see <a href="../part2/b3-bounded-hierarchical.html">B.3</a>).</li>
+      <li><strong>Transformers, the catch.</strong> Bhattamishra et al. (2020) find transformers learn counter-like CFLs such as Shuffle-Dyck and \(n\)-ary boolean expressions well, but struggle with general Dyck (see <a href="../part2/b1-recognizing-fls.html">B.1</a>). Hahn (2020) shows hard-attention transformers cannot robustly recognize \(\text{Dyck}_2\) as length grows (see <a href="../part2/a1-hahn-limitations.html">A.1</a>).</li>
+      <li><strong>Recurrent models need an explicit stack.</strong> Delétang et al. (2023) report that to <em>length-generalize</em> on context-free tasks, plain RNNs/LSTMs/Transformers are not enough, only a <strong>Stack-RNN</strong> (a controller augmented with a differentiable stack, i.e. an explicit PDA memory) climbs to the CF rung (see <a href="../part2/f1-chomsky-hierarchy.html">F.1</a>).</li>
+      <li><strong>Even frontier LLMs falter at CFG recognition.</strong> Petty et al. (2025), in their RELIC benchmark, hand a large language model a context-free grammar <em>in the prompt</em> and ask whether a given string is in its language, a task that requires composing many productions on the fly. Accuracy is predicted by the grammar's size and the string's length, and "even the most advanced LLMs currently available show near-chance performance on more complex grammars and samples, in line with theoretical expectations." Tellingly, as the task gets harder the models stop parsing and "switch to relying on shallow heuristics instead of following complex instructions" (Petty et al., abstract). This is the practical shadow of the fact that general CFL recognition sits above the transformer's <span class="term" data-term="TC0">\(\mathsf{TC}^0\)</span> ceiling.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>CFG (single-variable left-hand side), derivations and \(L(G)\); the PDA = finite control + one stack; acceptance by final state or empty stack; the two-place pumping lemma and why \(a^n b^n c^n\) escapes CF; and how the stack reappears as the memory neural models must be given to handle nesting.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+</body>
+</html>

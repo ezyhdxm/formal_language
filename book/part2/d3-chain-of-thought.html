@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>D.3 Chain-of-thought as serial compute</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/d3-chain-of-thought";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism</span>
+    <h1>D.3 Chain-of-thought as serial compute</h1>
+    <p class="lead">A single forward pass is shallow: a fixed-depth transformer lives in \(\mathsf{TC}^0\) and provably cannot solve some embarrassingly simple problems. But a decoder that emits intermediate tokens and reads them back is doing something deeper. Each generated token is one more step of serial computation, and the number of steps you allow is a dial on computational power.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2310.07923 · source slug <code>merrill_cot_expressive_power</code> · Merrill &amp; Sabharwal, ICLR 2024</div>
+      <p class="claim">Intermediate generation genuinely extends a decoder-only transformer's power, and exactly how much depends on the number of steps: logarithmic steps reach \(\mathsf{L}\), linear steps recognize all regular languages (and stay within context-sensitive), and polynomial steps recognize exactly \(\mathsf{P}\).</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2310.07923" target="_blank" rel="noopener">arXiv 2310.07923</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/05-turing-machines.html">0.5 Turing machines</a>
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuit complexity</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+        <a class="chip" href="c3-illusion-of-state.html">C.3 Illusion of state</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Earlier chapters established a hard ceiling: a transformer that answers the moment it finishes reading is, under standard assumptions, stuck inside \(\mathsf{TC}^0\) (<a href="../foundations/06-circuit-complexity.html">0.6</a>). That rules out problems as simple-sounding as checking whether two nodes of a graph are connected, or faithfully simulating a finite-state machine over long inputs. Yet in practice the same models do far better once you let them "show their work". The question this chapter answers is whether that scratchpad is cosmetic or whether it changes what the model can compute. The answer is the latter, and the amount of change is quantifiable.</p>
+
+    <div class="callout tip">
+      <div class="ct">The one-line intuition</div>
+      <p>A forward pass has fixed depth, so it offers a fixed budget of <em>serial</em> steps no matter how long the input is. Emitting a token and conditioning on it is like writing one symbol to a Turing-machine tape: it adds one serial step that the next pass can read. Let the model write \(t(n)\) tokens and you have bought \(t(n)\) serial steps.</p>
+    </div>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>Take a decoder-only transformer \(M\) of fixed depth and width, with log-precision numbers and a causal mask. On input \(x\) of length \(n\), instead of reading out an answer immediately, \(M\) generates a sequence of intermediate tokens \(y_1, y_2, \dots, y_{t(n)}\), each appended to the context and fed back in, before emitting a final decision. We measure power as a function of the <strong>step budget</strong> \(t(n)\): how the number of allowed intermediate tokens grows with the input length.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(transformer with \(t(n)\)-step chain of thought)</span></div>
+      <p>\(\mathsf{CoT}(t(n))\) is the class of languages recognized by a fixed-size decoder-only transformer that, on input of length \(n\), is permitted to generate up to \(t(n)\) intermediate tokens (each re-encoded by the same model) before answering. The base case \(t(n)=O(1)\) is the ordinary, no-scratchpad transformer.</p>
+    </div>
+    <p>Two modelling choices matter for the precise theorems below: <em>projected pre-norm</em> (standard pre-norm applied to a linear projection of a sublayer's input) and <em>strict</em> causal attention (a position cannot attend to itself). These are mild generalizations of what real decoders do, and the paper is explicit that the sharp results need them.</p>
+
+    <h2>3 · The key idea: steps are a dial on power</h2>
+    <p>The headline result is a ladder. As the step budget grows, the class of recognizable languages climbs through standard complexity classes.</p>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Merrill &amp; Sabharwal 2024, the CoT ladder)</span></div>
+      <p>For a fixed-size log-precision decoder-only transformer with projected pre-norm and strict causal attention:</p>
+      <ul>
+        <li><strong>Constant steps</strong> \(t(n)=O(1)\): the class is \(\mathsf{TC}^0\). No asymptotic gain over answering immediately.</li>
+        <li><strong>Logarithmic steps</strong> \(t(n)=\Theta(\log n)\): the upper bound expands from \(\mathsf{TC}^0\) to \(\mathsf{L}\) (logarithmic space). Still not enough to solve \(\mathsf{NL}\)-complete problems (directed-graph connectivity) or \(\mathsf{P}\)-complete problems, unless those classes collapse to \(\mathsf{L}\).</li>
+        <li><strong>Linear steps</strong> \(t(n)=\Theta(n)\): the model can simulate finite automata, which is \(\mathsf{NC}^1\)-complete and impossible without steps unless \(\mathsf{TC}^0=\mathsf{NC}^1\). In particular it recognizes <em>all regular languages</em>. The matching upper bound is the context-sensitive languages \(\big(\mathsf{SPACE}(n)\big)\), so linear-CoT transformers sit strictly between regular and context-sensitive on the Chomsky ladder.</li>
+        <li><strong>Polynomial steps</strong> \(t(n)=O(n^c)\): the class is <em>exactly</em> \(\mathsf{P}\), the polynomial-time-decidable languages. This is the first exact characterization of a transformer variant in terms of a standard complexity class.</li>
+      </ul>
+    </div>
+
+    <figure class="paper-figure">
+      <img src="../assets/figures/d3-ladder.png" alt="Nested set diagram: CoT(1) inside TC0, CoT(log n) inside L, CoT(n) between regular and context-sensitive languages.">
+      <figcaption><span class="figsrc">Figure 1 · Merrill &amp; Sabharwal, ICLR 2024 · <a href="https://arxiv.org/abs/2310.07923" target="_blank" rel="noopener">arXiv:2310.07923</a></span> The CoT ladder: no intermediate decoding stays in \(\mathsf{TC}^0\), a logarithmic number of steps reaches \(\mathsf{L}\), and a linear number recognizes all regular languages while remaining within context-sensitive. Some plotted regions are not known to be non-empty.</figcaption>
+    </figure>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(reading the ladder)</span></div>
+      <p>The lower bounds (the model <em>can</em> do this) come from constructions that use the scratchpad as a tape, simulating one step of a machine per generated token. The upper bounds (it can do <em>no more</em>) come from bounding the total work: \(t(n)\) passes of a \(\mathsf{TC}^0\) circuit can be unrolled into a slightly larger but still controlled computation. The gap between "linear steps recognize regular languages" and "linear steps are capped at context-sensitive" is exactly the room left open by current complexity theory.</p>
+    </div>
+
+    <p>The practical reading: a short scratchpad barely helps in the worst case, but a scratchpad whose length scales with the problem turns a shallow pattern-matcher into a serial reasoner. This is the formal backbone of why "let's think step by step" works on problems that one-shot prompting fails.</p>
+
+    <h2 id="dp">3½ · Dynamic programming, the unifying lens</h2>
+    <p>The cleanest way to see <em>why</em> the step budget is the right dial is to recall the unifying picture from <a href="../foundations/03-chomsky-hierarchy.html">§0.3</a>: <strong>recognition is dynamic programming</strong>, and one DP carries two independent measurements. Its <em>state</em> (how much each cell remembers) sets its Chomsky rung; its <em>sequential depth</em> (the longest chain of dependencies in its computation graph) sets its circuit class. Chain-of-thought is the dial on that second axis.</p>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the critical path is the step budget)</span></div>
+      <p>A DP over \(T(n)\) cells, each \(O(1)\) work, is a <span class="term" data-tip="The directed acyclic graph whose nodes are DP cells and whose edges point from a cell to the cells that use it. The longest path in it is the critical path.">computation graph</span> whose <strong>critical path</strong> (longest dependency chain) has some length \(D(n)\le T(n)\). Two cases split sharply:</p>
+      <ul>
+        <li><strong>Shallow / parallelizable</strong> \((D(n)=O(\log n))\): if the recurrence's combine step is associative, the whole table is a prefix scan and collapses into a constant-depth circuit. A single forward pass computes it, no scratchpad needed. This is the "shortcut to automata" (<a href="c1-shortcuts-to-automata.html">C.1</a>): running a DFA is a DP, but its transition monoid is associative, so a transformer can parallelize \(n\) sequential updates into \(O(\log n)\) depth. State-space models bake this in as a parallel scan (<a href="../part1/13-state-space-models.html">1.3</a>).</li>
+        <li><strong>Deep / inherently serial</strong> \((D(n)=\Omega(n))\): when no algebraic shortcut exists, the critical path is as long as the problem, and a fixed-depth pass cannot follow it. Now the model must spend one emitted token per step along that path. The chain-of-thought length needed is exactly the critical-path length: \(t(n)\gtrsim D(n)\).</li>
+      </ul>
+      <p>The ladder above is the corollary: \(\mathrm{poly}(n)\) cells along a serial path is exactly \(\mathsf{P}\); a forward pass alone gets only the \(\mathsf{TC}^0\), parallel-scannable fraction.</p>
+    </div>
+
+    <p>The literature lines up exactly with this split, three angles on one object:</p>
+    <ul>
+      <li><strong>CoT <em>can</em> express serial DP (Feng et al. 2023).</strong> A fixed bounded-depth, bounded-width transformer cannot solve basic arithmetic or general DP in one pass, but the <em>same</em> constant-size model with chain-of-thought can: the scratchpad emits the DP table one cell at a time, walking the critical path. This is the lower-bound twin of the ladder, with DP as the witness.</li>
+      <li><strong>It is <em>not free</em>, and "local" means shallow (Yang et al. 2024).</strong> Sparse and Linear "efficient" transformers still solve general DP, yet need hidden dimension growing with problem size, so total compute matches a vanilla transformer. The subclass they genuinely speed up is the <em>local</em> one, where each step depends only on recent cells, precisely the bounded-state, shallow-critical-path corner of the picture above.</li>
+      <li><strong>Gradient descent does not reliably <em>learn</em> to execute it (Dziri et al. 2023).</strong> Faith and Fate (<a href="f4-compositionality-limits.html">F.4</a>) casts a classic DP as a computation graph, literally the dependency DAG of this remark, and finds accuracy collapses as the graph grows: models match linearized subgraphs rather than run the recurrence. The DP hiding inside parsing (CYK) is what a CFG-trained transformer approximates with boundary-to-boundary attention (<a href="h5-cfg-probing.html">H.5</a>).</li>
+    </ul>
+
+    <h3>See it: critical-path depth sets the step count</h3>
+    <p>The same \(n\) cells, two recurrences. An <em>associative</em> scan reduces in \(O(\log n)\) depth, so a forward pass swallows it. A <em>serial</em> recurrence has a depth-\(n\) critical path, so it needs about \(n\) chain-of-thought steps. Watch the dependency graph and the verdict change.</p>
+    <div class="widget" id="dp">
+      <div class="wtitle">🧮 Dynamic program: parallel scan vs. serial recurrence</div>
+      <div class="whelp">Same table size; what differs is the longest dependency chain, which is what CoT has to pay for.</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">recurrence:
+          <select id="dpMode" style="font-family:var(--mono);padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+            <option value="scan">associative scan (DFA run, prefix-XOR)</option>
+            <option value="serial">serial recurrence dₖ = f(dₖ₋₁)</option>
+          </select>
+        </label>
+        <label style="font-family:var(--sans);font-size:.85rem">cells n:
+          <input id="dpN" type="range" min="2" max="12" value="8" style="vertical-align:middle">
+          <span id="dpNv" style="font-family:var(--mono)">8</span>
+        </label>
+      </div>
+      <div id="dpOut" style="margin-top:12px;overflow-x:auto"></div>
+    </div>
+
+    <div class="callout tip">
+      <div class="ct">The one-line takeaway</div>
+      <p>A forward pass buys the <em>parallel-shallow</em> dynamic programs for free; chain-of-thought buys the <em>serial-deep</em> ones, one token per cell on the critical path. "Can a transformer do this DP without CoT?" is just "is this recurrence associative / shallow?".</p>
+    </div>
+
+    <h2>4 · Worked example: PARITY with a scratchpad</h2>
+    <p>PARITY is the cleanest instance of the whole story. A fixed-depth transformer cannot compute the parity of an arbitrary-length bit string in one pass (it is not in \(\mathsf{AC}^0\); see <a href="../foundations/06-circuit-complexity.html">0.6</a>). But parity is a regular language, recognized by a two-state automaton, so by the ladder a <em>linear</em> number of CoT steps suffices. The construction is exactly what you would write by hand: keep a running parity bit, and after reading each input bit, emit the updated value.</p>
+
+    <p>Toggle bits below. The single "PARITY" cell is what a no-scratchpad model must produce in one pass (the hard, global query). The chain underneath is the linear-step solution: each cell is one trivial XOR, the kind of one-step update a shallow model handles easily.</p>
+    <div class="widget" id="par">
+      <div class="wtitle">⊕ Parity: one-shot vs. scratchpad</div>
+      <div class="whelp">Click a bit to flip it. The chain emits \(p_i = p_{i-1} \oplus b_i\) at each step; orange marks a step where the running parity flipped.</div>
+      <div class="controls">
+        <button id="parAdd">+ bit</button>
+        <button id="parDel">− bit</button>
+        <button id="parRand" class="primary">Randomize</button>
+      </div>
+      <div id="parBits" style="margin:10px 0"></div>
+      <div id="parOut"></div>
+    </div>
+
+    <p>This is not only an expressivity statement. On the <em>learning</em> side, Kim &amp; Suzuki (2024) prove that a one-layer transformer applied recursively to its own output learns any subset-parity in a single gradient step when trained with teacher-forced intermediate states (process supervision). And Huang, Liang &amp; Yang (2025) show, via the training dynamics of a one-layer model, that "parity check" is essentially unlearnable in one pass but becomes learnable once CoT is folded in. The mechanistic dissection of how trained models store this running bit (parity heads and hidden-state registers, recovered by probing and activation patching) is the case study in <a href="../part4/44-analysis-methods.html">4.4</a>.</p>
+
+    <h2>5 · Is the chain faithful?</h2>
+    <p>The theory says the scratchpad <em>can</em> carry the computation. Whether a given model's printed chain actually <em>does</em> is a separate, empirical question, and the answer is "sometimes".</p>
+    <ul>
+      <li><strong>Faithful case.</strong> Kudo et al. (2024) probe symbolic multi-step arithmetic layer-by-timestep and find the answer is not present after reading the problem; it is computed incrementally along the chain, with a recency-biased dependency structure. For these tasks the chain is a genuine record of the computation.</li>
+      <li><strong>Unfaithful case.</strong> Turpin et al. (2023) show that biasing cues can flip a model's answer while the generated rationale never mentions the cue. A fluent chain can be a post-hoc story rather than the cause of the answer.</li>
+      <li><strong>No chain at all.</strong> Hao et al.'s COCONUT (2024) feeds the last hidden state back as the next input embedding, so the serial "thinking" happens in a continuous latent space and need not be verbalized. The computation is still serial; it is just no longer written in tokens.</li>
+    </ul>
+    <div class="callout warn">
+      <div class="ct">⚠ Don't confuse <em>can</em> with <em>does</em></div>
+      <p>Merrill &amp; Sabharwal tell you what serial decoding makes <em>possible</em>. They do not promise that a particular model uses its scratchpad honestly, or at all. Treat a visible chain as a hypothesis to verify with the probing and activation-patching methods of <a href="../part4/44-analysis-methods.html">4.4</a>, not as a transcript.</p>
+    </div>
+
+    <h2>6 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not a free lunch.</strong> Polynomial steps reach \(\mathsf{P}\), but running a large transformer for polynomially many forward passes is expensive; the result is about expressivity, not efficiency.</li>
+      <li><strong>The constants and norms matter.</strong> The sharp linear-step and polynomial-step results assume projected pre-norm and strict causal attention. Other architectural choices can change the picture.</li>
+      <li><strong>Upper bounds are conditional.</strong> "Log steps cannot solve graph connectivity" rests on \(\mathsf{NL}\neq\mathsf{L}\); the separations inherit the usual complexity-theoretic conjectures.</li>
+      <li><strong>Expressivity is not learnability.</strong> That a CoT transformer <em>can</em> recognize a language says nothing about whether gradient descent will find that solution from data. That gap is the subject of the empirical chapters (<a href="../part4/41-empirical-turn.html">Part IV</a>).</li>
+    </ul>
+
+    <h2>7 · Connections</h2>
+    <ul>
+      <li><strong>Back to the ceiling.</strong> The one-pass \(\mathsf{TC}^0\) bound this chapter escapes is built in <a href="../foundations/06-circuit-complexity.html">0.6</a> and applied to state tracking in <a href="c3-illusion-of-state.html">C.3</a>.</li>
+      <li><strong>Down to the Chomsky ladder.</strong> "Linear steps land between regular and context-sensitive" connects directly to <a href="../foundations/03-chomsky-hierarchy.html">0.3</a> and the context-sensitive deep dive in <a href="../foundations/03b-context-sensitive-languages.html">0.3.2</a>.</li>
+      <li><strong>Forward to mechanism.</strong> The PARITY-and-CoT case study, with the hidden-state and attention analysis, lives in <a href="../part4/44-analysis-methods.html">4.4</a>.</li>
+      <li><strong>Dynamic programming.</strong> The CoT-enables-DP results (Feng 2023; Yang 2024) and the empirical DP failures sit alongside the compositionality limits of <a href="f4-compositionality-limits.html">F.4</a> and the CYK-like attention of <a href="h5-cfg-probing.html">H.5</a>.</li>
+      <li><strong>The Turing-machine echo.</strong> The "unbounded steps recover real computation" idea was previewed in <a href="../foundations/05-turing-machines.html">0.5</a>.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That intermediate generation is genuine serial computation, and that the step budget \(t(n)\) is a dial: \(O(1)\to\mathsf{TC}^0\), \(\Theta(\log n)\to\mathsf{L}\), \(\Theta(n)\to\) all regular languages (capped at context-sensitive), and \(\mathrm{poly}(n)\to\) exactly \(\mathsf{P}\). PARITY is the canonical worked example; CoT turns its one hard global query into a chain of trivial XORs. And a printed chain is only evidence of the computation if probing and patching confirm it is faithful.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var bits = [1, 0, 1, 1, 0, 1, 0];
+      var bitsEl = document.getElementById("parBits");
+      var outEl = document.getElementById("parOut");
+      function chip(txt, bg, fg, mono) {
+        return "<span style='display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 6px;border-radius:6px;background:" +
+          bg + ";color:" + (fg || "#fff") + ";font-family:" + (mono === false ? "var(--sans)" : "var(--mono)") + ";font-size:.8rem;font-weight:700'>" + txt + "</span>";
+      }
+      function renderBits() {
+        bitsEl.innerHTML = "";
+        bits.forEach(function (b, i) {
+          var c = document.createElement("button");
+          c.textContent = b;
+          c.style.cssText = "width:30px;height:30px;margin-right:5px;border-radius:7px;cursor:pointer;border:1px solid var(--border);" +
+            "font-family:var(--mono);font-weight:700;background:" + (b ? "var(--accent)" : "var(--bg-elev)") + ";color:" + (b ? "#fff" : "var(--text)") + ";";
+          c.onclick = function () { bits[i] ^= 1; renderAll(); };
+          bitsEl.appendChild(c);
+        });
+      }
+      function renderChain() {
+        var p = 0, rows = [chip("p0=0", "var(--muted)", "#fff")];
+        bits.forEach(function (b, i) {
+          var prev = p; p ^= b;
+          var flipped = p !== prev;
+          rows.push("<span style='color:var(--muted);margin:0 2px'>→</span>");
+          rows.push("<span title='p" + (i + 1) + " = p" + i + " ⊕ b" + (i + 1) + " = " + prev + " ⊕ " + b + " = " + p + "'>" +
+            chip("⊕" + b + "=" + p, flipped ? "#f59e0b" : "var(--bg-elev)", flipped ? "#fff" : "var(--text)") + "</span>");
+        });
+        var answer = p;
+        outEl.innerHTML =
+          "<div style='margin:6px 0 4px;font-family:var(--sans);font-size:.78rem;color:var(--muted)'>One-shot demand (no CoT): produce this in a single pass</div>" +
+          "<div style='margin-bottom:12px'>" + chip("PARITY = " + answer, answer ? "var(--accent)" : "var(--muted)", "#fff", false) + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.78rem;color:var(--muted);margin-bottom:4px'>Chain-of-thought: one easy XOR per step (orange = parity flipped)</div>" +
+          "<div style='display:flex;flex-wrap:wrap;align-items:center;gap:3px;line-height:2.1'>" + rows.join("") + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.78rem;color:var(--muted);margin-top:8px'>" +
+          bits.length + " bits · " + bits.reduce(function (a, x) { return a + x; }, 0) + " ones · the chain replaces one hard global query with " +
+          bits.length + " trivial serial updates</div>";
+      }
+      function renderAll() { renderBits(); renderChain(); if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([outEl]); }
+      document.getElementById("parAdd").onclick = function () { if (bits.length < 16) { bits.push(Math.round(Math.random())); renderAll(); } };
+      document.getElementById("parDel").onclick = function () { if (bits.length > 1) { bits.pop(); renderAll(); } };
+      document.getElementById("parRand").onclick = function () { bits = bits.map(function () { return Math.round(Math.random()); }); renderAll(); };
+      renderAll();
+    })();
+
+    (function () {
+      var mode = document.getElementById("dpMode"), nEl = document.getElementById("dpN"),
+          nv = document.getElementById("dpNv"), out = document.getElementById("dpOut");
+      function render() {
+        var n = +nEl.value; nv.textContent = n;
+        var W = Math.max(320, n * 46), pad = 26, baseY, H;
+        function leafX(i) { return pad + (n <= 1 ? 0 : i / (n - 1) * (W - 2 * pad)); }
+        var nodes = [], edges = [], depth;
+        if (mode.value === "serial") {
+          baseY = 60; H = 110;
+          for (var i = 0; i < n; i++) nodes.push({ x: leafX(i), y: baseY, label: "d" + i, crit: true });
+          for (var i = 1; i < n; i++) edges.push({ a: i - 1, b: i, crit: true });
+          depth = n - 1;
+        } else {
+          var levels = Math.ceil(Math.log2(n));
+          H = 70 + levels * 40; baseY = H - 40;
+          var rowH = 40;
+          for (var i = 0; i < n; i++) nodes.push({ x: leafX(i), y: baseY, label: "d" + i, crit: false });
+          function build(lo, hi, lvl) {
+            if (lo === hi) return lo;
+            var mid = Math.floor((lo + hi) / 2);
+            var L = build(lo, mid, lvl), R = build(mid + 1, hi, lvl);
+            var lvlOf = Math.max(nodes[L].lvl || 0, nodes[R].lvl || 0) + 1;
+            var idx = nodes.length;
+            nodes.push({ x: (nodes[L].x + nodes[R].x) / 2, y: baseY - lvlOf * rowH, label: "", crit: true, lvl: lvlOf });
+            edges.push({ a: L, b: idx, crit: true }); edges.push({ a: R, b: idx, crit: true });
+            return idx;
+          }
+          var root = build(0, n - 1, 0);
+          depth = nodes[root].lvl || 0;
+        }
+        var svg = "<svg width='" + W + "' height='" + H + "' viewBox='0 0 " + W + " " + H + "'>";
+        svg += "<defs><marker id='dpar' markerWidth='7' markerHeight='7' refX='5.5' refY='3' orient='auto'><path d='M0,0 L6,3 L0,6 z' fill='var(--accent)'/></marker></defs>";
+        edges.forEach(function (e) {
+          var A = nodes[e.a], B = nodes[e.b];
+          svg += "<line x1='" + A.x + "' y1='" + A.y + "' x2='" + B.x + "' y2='" + B.y + "' stroke='var(--accent)' stroke-width='1.8' opacity='.8' marker-end='url(#dpar)'/>";
+        });
+        nodes.forEach(function (nd) {
+          svg += "<circle cx='" + nd.x + "' cy='" + nd.y + "' r='9' fill='" + (nd.crit ? "var(--accent-2)" : "var(--bg-elev)") + "' stroke='var(--border)'/>";
+          if (nd.label) svg += "<text x='" + nd.x + "' y='" + (nd.y + 21) + "' font-size='9' text-anchor='middle' font-family='monospace' fill='var(--muted)'>" + nd.label + "</text>";
+        });
+        svg += "</svg>";
+        var serial = mode.value === "serial";
+        var verdict = serial
+          ? "<b style='color:#dc2626'>does NOT fit a forward pass</b> · needs ≈ " + (n - 1) + " chain-of-thought steps"
+          : "<b style='color:var(--accent-2)'>fits a single forward pass</b> (∈ TC⁰) · 0 chain-of-thought steps";
+        out.innerHTML = svg +
+          "<div style='font-family:var(--sans);font-size:.85rem;margin-top:6px'>cells (work): <b>" + n + "</b> &nbsp;·&nbsp; critical-path depth D(n): <b>" + depth + "</b> &nbsp;(" + (serial ? "≈ n, linear" : "⌈log₂ n⌉, logarithmic") + ")</div>" +
+          "<div style='font-family:var(--sans);font-size:.85rem;margin-top:3px'>" + verdict + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.78rem;color:var(--text-soft);margin-top:4px'>" +
+          (serial ? "Each cell needs the finished previous cell; the chain is the whole table, so the model must walk it step by step."
+                  : "Associativity lets the table reduce as a balanced tree, so constant network depth suffices, this is the automata 'shortcut' and the SSM scan.") + "</div>";
+      }
+      mode.onchange = render; nEl.oninput = render; render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>C.1 Transformers learn shortcuts to automata</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/c1-shortcuts-to-automata";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread C</span>
+    <h1>C.1 Transformers learn shortcuts to automata</h1>
+    <p class="lead">An automaton runs \(T\) sequential steps. A transformer has a fixed, small depth. So how can a shallow, non-recurrent network reproduce a long recurrent computation? Liu, Ash, Goel, Krishnamurthy &amp; Zhang show it can, by <em>flattening</em> the recurrence into a parallel circuit, and they explain exactly when the resulting "shortcut" is shallow and when it is brittle.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2210.10749 · source slug <code>liu_transformers_shortcuts_automata</code> · Liu et al., ICLR 2023</div>
+      <p class="claim">A transformer with \(o(T)\) layers can exactly simulate any finite-state automaton on length-\(T\) inputs: \(O(\log T)\)-depth polynomial-size solutions always exist, and \(O(1)\)-depth ones are common, with Krohn-Rhodes theory and circuit complexity predicting which. Trained transformers find these shortcuts, but they are brittle.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2210.10749" target="_blank" rel="noopener">arXiv 2210.10749</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/02-regular-languages-and-automata.html">0.2 Automata</a>
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuits (S5, solvability)</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+        <a class="chip" href="../part1/13-state-space-models.html">1.3 SSMs &amp; scan</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Finite-state automata are the simplest model of stateful, step-by-step computation: tracking a counter, following bound variables, monitoring a protocol. Their dynamics are recurrent, \(q_t=\delta(q_{t-1},\sigma_t)\). Transformers are the opposite: no recurrence, fixed depth, everything in parallel. The fact that transformers nonetheless do algorithmic reasoning forces a question with real interpretability stakes: what internal solution lets a shallow network imitate a deep sequential process? The answer reframes how we should expect transformers to "track state" at all.</p>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>A <em>semiautomaton</em> has states \(Q\), input alphabet \(\Sigma\), and transition \(\delta:Q\times\Sigma\to Q\). On input \(\sigma_1\cdots\sigma_T\) it produces the state sequence \(q_1,\dots,q_T\), and the simulation task is to emit that whole sequence, one label \(q_t\) per position \(t\) (the example box below traces three cases end to end). The depth budget is the number of transformer layers; the goal is to use \(o(T)\) of them, far fewer than the \(T\) sequential steps the automaton itself takes.</p>
+
+    <div class="mathblock ex">
+      <div class="mb-h">Example <span class="mb-name">(one training example: input row in, state row out)</span></div>
+      <p>The task is <strong>state labeling</strong>, not next-symbol prediction. Each training example is a pair of equal-length sequences: the row of input symbols \(\sigma_1\cdots\sigma_T\) the model reads, and the row of states \(q_1\cdots q_T\) it must emit, aligned position by position. At position \(t\) the (causally masked) model sees \(\sigma_1\cdots\sigma_t\) and outputs the single label \(q_t=\delta(q_{t-1},\sigma_t)\); the loss is cross-entropy on \(q_t\) at every position. Three of the automata, from easiest to hardest:</p>
+
+      <p style="margin:10px 0 4px"><strong>Parity \(C_2\)</strong> (start \(q_0=0\)). Inputs are bits; \(q_t\) is the running XOR, i.e. the number of 1s so far taken mod 2.</p>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>position \(t\)</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr></thead>
+          <tbody>
+            <tr><td><strong>input</strong> \(\sigma_t\)</td><td><code>1</code></td><td><code>0</code></td><td><code>1</code></td><td><code>1</code></td><td><code>0</code></td></tr>
+            <tr><td><strong>output</strong> \(q_t\)</td><td><code>1</code></td><td><code>1</code></td><td><code>0</code></td><td><code>1</code></td><td><code>1</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p style="margin:10px 0 4px"><strong>Mod-3 counter \(C_3\)</strong> (start \(q_0=0\)). Each \(q_t\) is the running sum of inputs mod 3.</p>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>position \(t\)</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr></thead>
+          <tbody>
+            <tr><td><strong>input</strong> \(\sigma_t\)</td><td><code>1</code></td><td><code>2</code></td><td><code>2</code></td><td><code>0</code></td><td><code>1</code></td></tr>
+            <tr><td><strong>output</strong> \(q_t\)</td><td><code>1</code></td><td><code>0</code></td><td><code>2</code></td><td><code>2</code></td><td><code>0</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p style="margin:10px 0 4px"><strong>Symmetric group \(S_5\)</strong> (start \(q_0=\) identity <code>12345</code>). Each input \(\sigma_t\) is a permutation of the five slots, shown in cycle notation (e.g. <code>(1 2)</code> swaps slots 1 and 2); the state \(q_t\) is the arrangement of the five symbols after applying \(\sigma_1,\dots,\sigma_t\) in order, one of \(120\) possible labels.</p>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>position \(t\)</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr></thead>
+          <tbody>
+            <tr><td><strong>input</strong> \(\sigma_t\)</td><td><code>(1 2)</code></td><td><code>(2 3)</code></td><td><code>(4 5)</code></td><td><code>(1 5)</code></td><td><code>(3 4)</code></td></tr>
+            <tr><td><strong>output</strong> \(q_t\)</td><td><code>21345</code></td><td><code>23145</code></td><td><code>23154</code></td><td><code>43152</code></td><td><code>43512</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="font-size:.88rem;color:var(--muted)">In every case the model reads the input row and must emit the aligned state row, producing the whole output row in a single parallel forward pass, not one state at a time. The three differ in algebra: \(C_2\) and \(C_3\) are commutative (order does not matter, only the counts), whereas \(S_5\) is non-commutative and non-solvable, so its running product genuinely depends on the order.</p>
+    </div>
+
+    <figure class="paper-figure">
+      <img src="../assets/figures/c1-automaton.png" alt="Examples of semiautomata: a parity counter, a 2-state memory unit, a 1D gridworld, a 2D gridworld, and a Rubik's cube.">
+      <figcaption><span class="figsrc">Figure 1 · Liu, Ash, Goel, Krishnamurthy &amp; Zhang, ICLR 2023 · <a href="https://arxiv.org/abs/2210.10749" target="_blank" rel="noopener">arXiv:2210.10749</a></span> Semiautomata of increasing richness: a parity counter, a memory unit, 1D and 2D gridworlds (a direct product), and a Rubik's Cube whose transformation group is large and non-abelian. All are sequential state machines a shallow transformer must somehow flatten.</figcaption>
+    </figure>
+
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(the key trick: transitions compose)</span></div>
+      <p>Each input symbol \(\sigma\) induces a function \(\delta_\sigma:Q\to Q\). Reading a string is just composing these functions: \(q_t=(\delta_{\sigma_t}\circ\cdots\circ\delta_{\sigma_1})(q_0)\). Function composition is <em>associative</em>, so the product can be evaluated in any grouping, in particular by a balanced binary tree of depth \(\lceil\log_2 T\rceil\) instead of a left-to-right chain of length \(T\).</p>
+    </div>
+
+    <h2>3 · The key idea: flatten the recurrence into a shallow circuit</h2>
+    <p>Associativity is the whole game (the same observation that powers the parallel scan in SSMs, <a href="../part1/13-state-space-models.html">1.3</a>). Because the maps \(\delta_\sigma\) live in the finite <em>transformation monoid</em> of the automaton, each partial composition is itself one of finitely many maps, so a transformer can store it in \(O(1)\) memory and combine pairs with attention.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Liu et al. 2023, shortcut depths)</span></div>
+      <ul>
+        <li><strong>Always shallow.</strong> Every semiautomaton has a transformer simulator of depth \(O(\log T)\) and polynomial size (the balanced-tree composition).</li>
+        <li><strong>Often constant.</strong> Many automata admit \(O(1)\)-depth simulators. Krohn-Rhodes theory decomposes an automaton into cascaded simpler parts; when the parts are <em>solvable</em> (counters and resets, no non-solvable group like \(S_5\)), the composition collapses into constant depth, matching the circuit class \(\mathsf{ACC}^0\subseteq\mathsf{TC}^0\).</li>
+      </ul>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the solvable / non-solvable line)</span></div>
+      <p>This is the same boundary drawn in <a href="../foundations/06-circuit-complexity.html">0.6</a>. Solvable automata get cheap \(O(1)\) shortcuts; automata containing a non-solvable group such as \(S_5\) are \(\mathsf{NC}^1\)-hard and cannot be flattened to constant depth unless \(\mathsf{TC}^0=\mathsf{NC}^1\). The same fact is the engine behind the SSM "illusion of state" in <a href="c3-illusion-of-state.html">C.3</a>.</p>
+    </div>
+
+    <h3>See it: the recurrence chain vs. the log-depth tree</h3>
+    <p>Run a small automaton over an input. The left view is the sequential path an automaton would take (\(T\) steps). The right view composes the per-symbol transition maps as a balanced tree: its height is the transformer depth a shortcut needs.</p>
+    <div class="widget" id="sc">
+      <div class="wtitle">🌳 Sequential steps vs. parallel composition depth</div>
+      <div class="whelp">Mod-3 counter on symbols 0/1/2 (add the digit mod 3). Composition is associative, so a depth-⌈log₂T⌉ tree gives every state at once.</div>
+      <div class="controls">
+        <input id="scIn" type="text" value="1 2 2 0 1 1 2" spellcheck="false"
+          style="font-family:var(--mono);padding:6px 8px;border-radius:7px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text);width:200px">
+        <button id="scRand" class="primary">Random</button>
+      </div>
+      <div id="scOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What training actually finds</h2>
+    <p>The theorems say a shallow shortcut <em>exists</em>. Whether gradient descent and a finite training set actually <em>find</em> it is a separate question, and it is exactly where the representability story hands off to learnability. The experiments answer in two registers: an encouraging <em>yes</em> in-distribution, and a much more cautionary <em>no</em> once the input distribution moves.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the experiments show)</span></div>
+      <p>Training shallow GPT-2-style transformers (depth \(1\) to \(16\)) to emit the state sequence of a length-\(100\) input, the authors reach over \(99\%\) accuracy (token-level) on every one of the \(19\) semiautomata, including the non-solvable groups \(A_5\) and \(S_5\); the harder, non-abelian automata simply need more layers, in line with the decomposition theory. Two caveats turn this positive result into the chapter's real lesson. First, it is <em>in-distribution</em> accuracy at the training length: under longer inputs, shifted input statistics, or sparse supervision the shortcuts degrade sharply, while a one-layer LSTM stays at \(100\%\). Second, the fix that does generalize, a recency-biased scratchpad, works by giving up the parallel shortcut and relearning the recurrence. The specifics follow.</p>
+    </div>
+
+    <h3>The study in three parts</h3>
+    <p>The empirical study runs in three parts. <strong>(1) In-distribution learnability (Section 4).</strong> Causally masked GPT-2-style transformers of depth \(1\) to \(16\) are trained online (a fresh minibatch each step, AdamW, sinusoidal positional encodings) to emit the full state sequence of a length-\(T=100\) input; the reported number is the best of \(20\) random runs, evaluated on \(2048\) unseen sequences. All \(19\) automata clear \(>99\%\), and the depth needed to get there tracks the algebraic decomposition: abelian counters learn at shallow depth, while the non-solvable \(A_5\) and \(S_5\) need the most layers. One caveat on reading that number: accuracy here is <strong>token-level</strong>, the fraction of individual positions with \(\hat q_t = q_t\) (averaged as \(\tfrac{1}{T}\sum_t \mathbf{1}[\hat q_t = q_t]\)), <em>not</em> whole-sequence exact match \(\mathbf{1}[\hat q_{1:T}=q_{1:T}]\). The two differ sharply: at \(99\%\) token-level on length \(100\), roughly one state per sequence is still wrong, so the stricter sequence-level metric (used by Bhattamishra et al. 2020) would read much lower. That residual per-position error is exactly what the flip-flop study (<a href="c2-flip-flop.html">C.2</a>) isolates. A recurring nuisance is training instability, sharpest on the cyclic groups, where a model that <em>could</em> represent the task in one layer often will not train to it: the parity callout below makes this concrete.</p>
+
+    <div class="callout warn">
+      <div class="ct">Solvable does not mean easy to learn: the parity puzzle</div>
+      <p>Why does parity (\(C_2\)) look hard when the algebra says it is the <em>easiest</em> kind of automaton? Because "can a transformer do parity?" splits three ways (the recurring representability / learnability / generalization distinction):</p>
+      <ul>
+        <li><strong>Representability: yes.</strong> \(C_2\) is abelian, so one layer can compute parity as "sum the 1s with uniform attention, take the result mod 2 in the MLP." A constant-depth solution provably exists.</li>
+        <li><strong>Learnability: hard.</strong> Finding that solution by gradient descent is a notoriously non-convex problem: the paper notes that learning the 2-state parity semiautomaton embeds the classic hardness of learning parities (Daniely &amp; Malach 2020; Edelman et al. 2022). Empirically they see real training instability on the cyclic groups: a one-layer model that <em>could</em> represent parity often trains to low accuracy, deeper models help for reasons the representation theory does not explain, and the headline \(>99\%\) is the best of \(20\) random seeds. Existence of a shortcut is no promise that SGD finds it.</li>
+        <li><strong>Out-of-distribution: brittle.</strong> Even a model that nails parity in-distribution leans on a learned position-to-count correlation and an MLP "mod" gate that does not extrapolate, so accuracy collapses on unusual 1-counts or longer inputs (<a href="f2-length-generalization.html">F.2</a>). Since parity ignores order, simply dropping positional encodings improves generalization here.</li>
+      </ul>
+      <p>So "transformers struggle with parity" conflates two separate true facts: the optimization is hard, and the learned shortcut does not transfer. Neither contradicts the \(O(1)\) representation. A one-layer LSTM, whose recurrence matches the task, sidesteps both and stays at \(100\%\).</p>
+    </div>
+    <p><strong>(2) A mechanistic case study (1D gridworld).</strong> Trained transformers find a solution even shorter than Krohn-Rhodes predicts: a depth-2 "boundary detector". Last-layer attention rows concentrate on the most recent position where the walker hit a wall, after which a uniform-attention counter finishes the job. Reading this mechanism off the attention maps is what led the authors to the closed-form construction of Theorem 3 (a depth-2, \(n\)-independent shortcut).</p>
+    <p><strong>(3) Brittleness and a fix (Section 5).</strong> The clean setup hides fragility. Under sparse supervision on \(S_5\) (each \(q_t\) revealed only with probability \(p_{\text{reveal}}\)) the transformer becomes harder to train as labels thin out, while an LSTM stays at \(100\%\). On parity, a model trained at length \(40\) with \(\Pr[\sigma{=}1]=0.5\) degrades sharply when the test count of 1s drifts from the training mean of \(20\); the failure traces to the MLP "mod" gate not extrapolating and to a learned position-to-count correlation. A separate length-generalization test (Appendix B.2.4, train at length \(40\) and test on longer sequences) covers both parity (\(C_2\)) and bounded Dyck (\(\text{Dyck}_{4,2}\)), and the transformer fails to extrapolate on both while the LSTM is perfect. Randomizing positional encodings improves length generalization but does not make it perfect; switching to a recency-biased scratchpad (autoregressive, ALiBi-style) restores the robust recurrent solution that does generalize, at the price of giving up the parallel shortcut.</p>
+
+    <h3>The 19 automata it trains on</h3>
+    <p>Each row is a semiautomaton whose state sequence the transformer must reproduce. "Solvable" is the algebraic property that decides whether a constant-depth shortcut exists; the last column is the depth the theory guarantees (not the depth training happened to need). <strong>Hover (or focus) any row</strong> to see a short example input and the state sequence it produces.</p>
+    <div class="table-wrap">
+      <table class="data" id="c1tasks">
+        <thead>
+          <tr><th>Automaton</th><th>States \(|Q|\)</th><th>Algebraic structure</th><th>Solvable?</th><th>Shortcut depth (theory)</th></tr>
+        </thead>
+        <tbody>
+          <tr class="exrow" tabindex="0" data-ex="cyclic"><td>Cyclic \(C_2,\dots,C_8\) (parity is \(C_2\)) <em>(7 automata)</em></td><td>2 to 8</td><td>abelian group (mod-\(n\) counter)</td><td>yes</td><td>\(O(1)\)</td></tr>
+          <tr class="exrow" tabindex="0" data-ex="product"><td>\(C_2\times C_2\), \(\;C_2\times C_2\times C_2\)</td><td>4, 8</td><td>abelian group (product of counters)</td><td>yes</td><td>\(O(1)\)</td></tr>
+          <tr class="exrow" tabindex="0" data-ex="dihedral"><td>Dihedral \(D_6\), \(D_8\)</td><td>6, 8</td><td>non-abelian group</td><td>yes</td><td>\(O(1)\)</td></tr>
+          <tr class="exrow" tabindex="0" data-ex="sym4"><td>Alternating \(A_4\), symmetric \(S_4\)</td><td>12, 24</td><td>non-abelian group</td><td>yes</td><td>\(O(1)\)</td></tr>
+          <tr class="exrow" tabindex="0" data-ex="quaternion"><td>Quaternion \(Q_8\)</td><td>8</td><td>non-abelian group (needs the full wreath-product construction)</td><td>yes</td><td>\(O(1)\)</td></tr>
+          <tr class="exrow" tabindex="0" data-ex="dyck"><td>Bounded Dyck (\(n{=}4\) deep, \(k{=}2\) bracket types)</td><td>31 reachable</td><td>monoid (depth-bounded stack with resets)</td><td>yes</td><td>\(O(1)\)</td></tr>
+          <tr class="exrow" tabindex="0" data-ex="grid"><td>Gridworld \(\text{Grid}_4\), \(\text{Grid}_9\)</td><td>4, 9</td><td>monoid (1D path integration with walls)</td><td>yes</td><td>\(O(1)\); in fact depth \(2\) (Thm 3)</td></tr>
+          <tr class="exrow" tabindex="0" data-ex="alt5"><td>Alternating \(A_5\)</td><td>60</td><td>non-solvable group (the smallest one)</td><td><strong>no</strong></td><td>\(\Theta(\log T)\); no \(O(1)\) unless \(\mathsf{TC}^0=\mathsf{NC}^1\)</td></tr>
+          <tr class="exrow" tabindex="0" data-ex="sym5"><td>Symmetric \(S_5\)</td><td>120</td><td>non-solvable group (\(\mathsf{NC}^1\)-complete word problem)</td><td><strong>no</strong></td><td>\(\Theta(\log T)\); no \(O(1)\) unless \(\mathsf{TC}^0=\mathsf{NC}^1\)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size:.85rem;color:var(--muted)">The cyclic family is collapsed into the first two rows for readability (\(C_2\) through \(C_8\), plus two direct products), accounting for \(9\) of the \(19\) automata; all \(19\) reach \(>99\%\) in-distribution accuracy at \(T=100\), with the non-solvable \(A_5\) and \(S_5\) demanding the most layers.</p>
+
+    <h2>5 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not unbounded memory.</strong> The result is about <em>finite</em>-state automata. Genuine stack or tape computation (context-free and beyond) is not covered.</li>
+      <li><strong>Shortcuts are not robust algorithms.</strong> A shallow simulator correct up to length \(T\) may not be the "true" recurrent algorithm; it can break on longer or shifted inputs. Existence of a shortcut is not a promise of length generalization (<a href="f2-length-generalization.html">F.2</a>).</li>
+      <li><strong>Constant depth is not universal.</strong> Non-solvable automata (\(S_5\)) provably resist \(O(1)\) shortcuts; the universal guarantee is only \(O(\log T)\).</li>
+      <li><strong>Simulating states is not emitting outputs robustly.</strong> Downstream the flip-flop study (<a href="c2-flip-flop.html">C.2</a>) shows even the simplest state-tracking has a long tail of sporadic errors.</li>
+    </ul>
+
+    <h2>6 · Connections</h2>
+    <ul>
+      <li><strong>The complexity backbone.</strong> Solvability, \(\mathsf{ACC}^0\), \(S_5\), and \(\mathsf{NC}^1\)-hardness are built in <a href="../foundations/06-circuit-complexity.html">0.6</a>.</li>
+      <li><strong>The same associativity.</strong> SSM parallel scan (<a href="../part1/13-state-space-models.html">1.3</a>) and the SSM state ceiling (<a href="c3-illusion-of-state.html">C.3</a>) are the recurrent-model mirror of this result.</li>
+      <li><strong>The brittleness sequel.</strong> <a href="c2-flip-flop.html">C.2</a> isolates the failure modes of learned state-tracking.</li>
+      <li><strong>Writing the shortcut.</strong> These constructions are naturally expressed in RASP (<a href="b4-rasp.html">B.4</a>).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Why a shallow transformer can imitate a long automaton: transitions are functions, function composition is associative, and an associative product over \(T\) items evaluates in a depth-\(\log T\) tree. Hence \(O(\log T)\) depth always suffices and \(O(1)\) suffices for solvable automata (Krohn-Rhodes, \(\mathsf{ACC}^0\)), while non-solvable ones (\(S_5\)) resist constant depth. Trained transformers find these shortcuts, but they are length-specific and brittle.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var inp = document.getElementById("scIn"), out = document.getElementById("scOut");
+      function parse() { return inp.value.trim().split(/\s+/).map(function (x) { return parseInt(x, 10) % 3; }).filter(function (x) { return !isNaN(x); }); }
+      function chip(txt, bg) {
+        return "<span style='display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;margin:1px;border-radius:6px;background:" +
+          bg + ";color:#fff;font-family:var(--mono);font-size:.74rem;font-weight:700'>" + txt + "</span>";
+      }
+      function render() {
+        var xs = parse(), T = xs.length;
+        if (!T) { out.innerHTML = "<span style='color:var(--muted)'>enter digits 0/1/2</span>"; return; }
+        var st = 0, seq = [];
+        for (var i = 0; i < T; i++) { st = (st + xs[i]) % 3; seq.push(st); }
+        var seqHtml = "q0=" + chip(0, "var(--muted)");
+        for (var i = 0; i < T; i++) seqHtml += "<span style='color:var(--muted)'>→</span>" + chip(seq[i], "var(--accent)");
+        var depth = Math.ceil(Math.log2(Math.max(T, 1))) || 0;
+        var levels = [], cur = xs.slice();
+        levels.push(cur.slice());
+        while (cur.length > 1) {
+          var nxt = [];
+          for (var i = 0; i < cur.length; i += 2) nxt.push(i + 1 < cur.length ? (cur[i] + cur[i + 1]) % 3 : cur[i]);
+          cur = nxt; levels.push(cur.slice());
+        }
+        var treeHtml = levels.map(function (lv, d) {
+          return "<div style='display:flex;gap:6px;justify-content:center;margin:3px 0'>" +
+            lv.map(function (v) { return chip(v, d === levels.length - 1 ? "var(--accent-2)" : "#0d9488"); }).join("") + "</div>";
+        }).join("");
+        out.innerHTML =
+          "<div style='display:flex;gap:24px;flex-wrap:wrap'>" +
+            "<div><div style='font-family:var(--sans);font-size:.8rem;font-weight:700;margin-bottom:4px'>Sequential: " + T + " steps</div>" +
+              "<div style='line-height:2'>" + seqHtml + "</div></div>" +
+            "<div><div style='font-family:var(--sans);font-size:.8rem;font-weight:700;margin-bottom:4px'>Parallel composition: depth " + depth + "</div>" +
+              treeHtml + "</div>" +
+          "</div>" +
+          "<div style='font-family:var(--sans);font-size:.8rem;color:var(--muted);margin-top:8px'>" +
+            "T = " + T + " sequential steps collapse to ⌈log₂T⌉ = " + depth + " composition layers. Mod-3 add is a <strong>solvable</strong> automaton, so an O(1)-depth shortcut also exists.</div>";
+      }
+      inp.oninput = render;
+      document.getElementById("scRand").onclick = function () {
+        var n = 5 + Math.floor(Math.random() * 6), a = [];
+        for (var i = 0; i < n; i++) a.push(Math.floor(Math.random() * 3));
+        inp.value = a.join(" "); render();
+      };
+      render();
+    })();
+
+    (function () {
+      var table = document.getElementById("c1tasks");
+      if (!table) return;
+      var EX = {
+        cyclic:     { name: "Cyclic C₅ · mod-5 counter, start q₀ = 0",                       sig: ["3","1","4","1","2"],                       q: ["3","4","3","4","1"] },
+        product:    { name: "C₂×C₂ · two parity bits, start 00",                              sig: ["10","01","11","00","10"],                  q: ["10","11","00","00","10"] },
+        dihedral:   { name: "Dihedral D₆ · triangle 1 2 3, R = rotate, F = flip · start 123", sig: ["R","F","R","F","R"],                       q: ["231","213","132","123","231"] },
+        sym4:       { name: "Symmetric S₄ · 4 slots, (a b) swaps slots a,b · start 1234",     sig: ["(1 2)","(2 3)","(3 4)","(1 4)"],           q: ["2134","2314","2341","1342"] },
+        quaternion: { name: "Quaternion Q₈ · start 1; i·j=k, j·k=i, k·i=j",                   sig: ["i","j","i","k"],                           q: ["i","k","j","i"] },
+        dyck:       { name: "Bounded Dyck · state = stack, top at right, start ∅",            sig: ["(","[","]",")","("],                       q: ["(","([","(","∅","("] },
+        grid:       { name: "Gridworld Grid₄ · line 0..3 with walls, start 0 (R:+1, L:-1)",   sig: ["R","R","R","R","L"],                       q: ["1","2","3","3","2"] },
+        alt5:       { name: "Alternating A₅ · even perms of 5, 3-cycles (a b c) · start 12345", sig: ["(1 2 3)","(1 2 4)","(1 2 5)"],            q: ["31245","43215","54213"] },
+        sym5:       { name: "Symmetric S₅ · 5 slots, (a b) swaps slots a,b · start 12345",    sig: ["(1 2)","(2 3)","(4 5)","(1 5)","(3 4)"],   q: ["21345","23145","23154","43152","43512"] }
+      };
+      var tip = document.createElement("div");
+      tip.style.cssText = "position:fixed;z-index:9999;pointer-events:none;display:none;" +
+        "background:var(--bg-elev);border:1px solid var(--border);border-radius:10px;" +
+        "box-shadow:var(--shadow);padding:10px 12px;max-width:min(92vw,560px)";
+      document.body.appendChild(tip);
+
+      function chip(txt, kind) {
+        var inIn = kind === "in";
+        return "<span style='display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:22px;" +
+          "padding:0 6px;border-radius:6px;font-family:var(--mono);font-size:.72rem;font-weight:700;" +
+          (inIn ? "background:var(--bg-elev);color:var(--text);border:1px solid var(--border)"
+                : "background:var(--accent);color:#fff") + "'>" + txt + "</span>";
+      }
+      function col(top, bot) {
+        return "<div style='display:flex;flex-direction:column;gap:4px;align-items:center'>" + top + bot + "</div>";
+      }
+      function build(e) {
+        var lbl = function (t) { return "<span style='font-family:var(--mono);font-size:.7rem;color:var(--muted);height:22px;display:flex;align-items:center'>" + t + "</span>"; };
+        var cols = col(lbl("&sigma;"), lbl("q"));
+        for (var i = 0; i < e.sig.length; i++) cols += col(chip(e.sig[i], "in"), chip(e.q[i], "st"));
+        return "<div style='font-family:var(--sans);font-weight:700;font-size:.74rem;color:var(--text);margin-bottom:7px'>" + e.name + "</div>" +
+          "<div style='display:flex;gap:6px;align-items:center;flex-wrap:wrap'>" + cols + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.7rem;color:var(--muted);margin-top:7px'>input row &rarr; state row, the model must emit the bottom row.</div>";
+      }
+      function place(x, y) {
+        tip.style.display = "block";
+        var w = tip.offsetWidth, h = tip.offsetHeight, L = x + 16, T = y + 16;
+        if (L + w > window.innerWidth - 8) L = x - w - 16;
+        if (T + h > window.innerHeight - 8) T = y - h - 16;
+        tip.style.left = Math.max(8, L) + "px";
+        tip.style.top = Math.max(8, T) + "px";
+      }
+      function hide() { tip.style.display = "none"; }
+      var rows = table.querySelectorAll("tr.exrow");
+      for (var r = 0; r < rows.length; r++) {
+        (function (row) {
+          var e = EX[row.getAttribute("data-ex")];
+          if (!e) return;
+          row.style.cursor = "help";
+          function on() { row.style.background = "var(--accent-soft)"; tip.innerHTML = build(e); }
+          function off() { row.style.background = ""; hide(); }
+          row.addEventListener("mouseenter", function (ev) { on(); place(ev.clientX, ev.clientY); });
+          row.addEventListener("mousemove", function (ev) { place(ev.clientX, ev.clientY); });
+          row.addEventListener("mouseleave", off);
+          row.addEventListener("focus", function () { on(); var c = row.getBoundingClientRect(); place(c.left + 24, c.bottom - 8); });
+          row.addEventListener("blur", off);
+        })(rows[r]);
+      }
+    })();
+  </script>
+</body>
+</html>

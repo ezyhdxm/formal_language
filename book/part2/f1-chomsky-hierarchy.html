@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F.1 Neural networks &amp; the Chomsky hierarchy</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/f1-chomsky-hierarchy";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread F</span>
+    <h1>F.1 Neural networks &amp; the Chomsky hierarchy</h1>
+    <p class="lead">The theory chapters say what each architecture <em>can</em> express. Delétang et al. ask what they actually <em>learn</em>, at scale: 20,910 trained models across 15 tasks, sorted by the Chomsky hierarchy. The verdict is striking, the hierarchy predicts out-of-distribution generalization, and memory structure, not parameter count, is what lets a model climb it.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2207.02098 · source slug <code>deletang_chomsky_hierarchy</code> · Delétang et al. (DeepMind), ICLR 2023</div>
+      <p class="claim">Grouping sequence tasks by the Chomsky hierarchy forecasts which architectures generalize to longer inputs: RNNs and Transformers fail on non-regular tasks, LSTMs solve regular and counter tasks, and only models with structured memory (a stack or a memory tape) generalize on context-free and context-sensitive tasks.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2207.02098" target="_blank" rel="noopener">arXiv 2207.02098</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/03-chomsky-hierarchy.html">0.3 Chomsky hierarchy</a>
+        <a class="chip" href="../foundations/04-counter-and-dyck.html">0.4 Counter &amp; Dyck</a>
+        <a class="chip" href="e1-rnn-hierarchy.html">E.1 RNN hierarchy</a>
+        <a class="chip" href="../part4/41-empirical-turn.html">4.1 The empirical turn</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Statistical learning theory assumes train and test are drawn i.i.d., but the deepest test of whether a model learned the <em>rule</em> rather than the <em>data</em> is extrapolation: train on lengths \(\le N\), test on lengths \(\gg N\). This paper turns that into a large, controlled experiment and asks a sharp question: does an 80-year-old idea from theoretical computer science, the Chomsky hierarchy (<a href="../foundations/03-chomsky-hierarchy.html">0.3</a>), predict which neural networks extrapolate? If yes, the hierarchy becomes a practical design tool, not just a classification.</p>
+
+    <h2>2 · The setup: tasks by level, scored by extrapolation</h2>
+    <p>Each task is a sequence-to-sequence problem with a known position on the hierarchy. The paper's 15 tasks fall into three levels: <strong>regular</strong> (for example parity, cycle navigation), <strong>deterministic context-free</strong> (for example reverse string, stack manipulation), and <strong>context-sensitive</strong> (for example binary addition, duplication, bucket sort). The <em>architecture</em> map in Figure 1 adds a <em>counter</em> tier between regular and context-free, the level the LSTM reaches; that tier labels models, not tasks. Models train on bounded lengths and are scored on much longer held-out lengths. The architectures span simple RNNs, LSTMs, Transformers, and memory-augmented networks: <span class="term" data-tip="An RNN controller with a differentiable stack: push/pop give it context-free power.">Stack-RNN</span> and <span class="term" data-tip="An RNN controller with a read/write memory tape: linear-bounded, gives context-sensitive power.">Tape-RNN</span>.</p>
+    <div class="mathblock ex">
+      <div class="mb-h">Example <span class="mb-name">(one input/output per level)</span></div>
+      <ul>
+        <li><strong>Parity</strong> (regular): <code>1 0 1 1</code> &rarr; <code>1</code> (an odd number of 1s).</li>
+        <li><strong>Cycle navigation</strong> (regular): starting at 0 on a 5-cycle, moves <code>+1 +1 &minus;1 +1</code> &rarr; <code>2</code>.</li>
+        <li><strong>Reverse string</strong> (deterministic context-free): <code>a b c d</code> &rarr; <code>d c b a</code>.</li>
+        <li><strong>Stack manipulation</strong> (deterministic context-free): stack <code>a b b a a</code>, then <code>pop&middot;push a&middot;pop</code> &rarr; <code>a b b a</code>.</li>
+        <li><strong>Binary addition</strong> (context-sensitive): <code>1 0 1 + 1 1</code> &rarr; <code>1 0 0 0</code> (5 + 3 = 8).</li>
+        <li><strong>Duplication</strong> (context-sensitive): <code>a b c</code> &rarr; <code>a b c a b c</code>.</li>
+        <li><strong>Bucket sort</strong> (context-sensitive, a counting task): <code>3 1 2 1</code> &rarr; <code>1 1 2 3</code>.</li>
+      </ul>
+    </div>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(training objective and the score, precisely)</span></div>
+      <p>Every task is a <strong>transduction</strong> \(f:x\mapsto y\) from an input string to an output string. The model reads \(x\) and must emit \(y\), and it is trained as a <em>per-position classifier</em>, not an autoregressive language model: the paper appends \(|y|\) blank dummy tokens after \(x\) (so the model sees where the input ends) and predicts all output tokens in one parallel pass.</p>
+      <ul>
+        <li><strong>Objective.</strong> Minimize the average token-level <em>cross-entropy</em> between the predicted distribution \(p_\theta(\cdot\mid x)\) and the one-hot target at each of the \(|y|\) output positions. (Plain gradient descent; an autoregressive variant is relegated to an appendix.)</li>
+        <li><strong>Per-sequence accuracy.</strong> The fraction of output tokens predicted correctly (token-level \(\arg\max\) matches the target), averaged over the \(|y|\) positions. So it is graded per token, not all-or-nothing per string.</li>
+        <li><strong>Score (the table metric).</strong> The per-sequence accuracy averaged over test sequences whose lengths are <em>unseen</em>, sampled from \(U(N{+}1, M)\) with training range \(N=40\) and \(M=500\). They run every configuration over 10 seeds and 3 learning rates and report the <strong>maximum</strong>, which best reveals whether the architecture can find the right algorithm at all.</li>
+        <li><strong>Generalizes.</strong> Score \(\ge 90\%\) (bold in the table); chance is \(50\%\) on the binary-decision tasks.</li>
+      </ul>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(why this is a fair test)</span></div>
+      <p>The negative results are not capacity failures. Models often fit the training lengths perfectly and still show zero non-trivial generalization to longer inputs, no matter how much data or training time. So the ceiling is the <em>inductive bias</em> of the architecture, exactly what the hierarchy is meant to capture, not optimization or sample size.</p>
+    </div>
+
+    <h2>3 · The key idea: memory structure sets the ceiling</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Finding <span class="mb-name">(Delétang et al. 2023, headline)</span></div>
+      <ul>
+        <li><strong>Simple RNNs and Transformers</strong> generalize only on (a subset of) <em>regular</em> tasks; they do not climb past it, and Transformers in particular struggle with permutation-style and counting tasks that need precise position-independent state.</li>
+        <li><strong>LSTMs</strong> add <em>counter</em> power, clearing regular and counter / mildly context-sensitive tasks, matching the E.1 story that the additive cell counts.</li>
+        <li><strong>Stack-RNNs</strong> generalize on <em>context-free</em> tasks (the stack is exactly a PDA's memory).</li>
+        <li><strong>Tape-RNNs</strong> reach <em>context-sensitive</em> tasks (a bounded tape is a linear-bounded automaton).</li>
+      </ul>
+      <p>The pattern is clean: the kind of differentiable memory you bolt on determines the highest hierarchy level you can extrapolate to. Raw scale does not substitute for the right memory structure.</p>
+    </div>
+    <p>The numbers make the climb concrete. Table 2 reports a <em>score</em> (per-token accuracy averaged over all unseen test lengths, best over 10 seeds and 3 learning rates; see the definition above); a model counts as generalizing at \(\ge 90\%\), and random guessing is \(50\%\) on most tasks. Three rows, one per level, tell the whole story:</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th>Task (level)</th><th>RNN</th><th>LSTM</th><th>Transformer</th><th>Stack-RNN</th><th>Tape-RNN</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Parity Check (regular)</td><td>100.0</td><td>100.0</td><td>52.0</td><td>100.0</td><td>100.0</td></tr>
+          <tr><td>Reverse String (context-free)</td><td>62.0</td><td>60.9</td><td>62.3</td><td>100.0</td><td>100.0</td></tr>
+          <tr><td>Duplicate String (context-sensitive)</td><td>50.3</td><td>57.6</td><td>52.8</td><td>52.8</td><td>100.0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>On Parity the Transformer scores \(52.0\%\) (essentially chance) while every recurrent model is perfect; on Modular Arithmetic (Simple, regular) the Transformer drops to \(24.2\%\). Reverse String needs a stack, so only the Stack-RNN and Tape-RNN clear it. Duplicate String needs a tape, so only the Tape-RNN reaches \(100\%\). The memory structure, not the parameter count, sets the ceiling.</p>
+
+    <h3>The full task suite: all 15 tasks</h3>
+    <p>The three rows above are representative; here is every task the paper studies, grouped by its level on the hierarchy, with a tiny example and the score for each architecture (accuracy averaged over all test lengths, best of 10 seeds). <strong>Bold</strong> marks a generalizing score (\(\ge 90\%\)); \(\approx 50\%\) is chance on the binary-decision tasks. The pattern reads cleanly down the levels: regular tasks are cleared by every recurrent model (and trip up the Transformer), deterministic context-free tasks need the stack, and context-sensitive tasks need the tape.</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th>Level</th><th>Task</th><th>Example (in &rarr; out)</th><th>RNN</th><th>LSTM</th><th>Transformer</th><th>Stack-RNN</th><th>Tape-RNN</th></tr>
+        </thead>
+        <tbody>
+          <tr><td rowspan="4">Regular</td><td>Even Pairs</td><td><code>aabba</code> &rarr; <code>True</code></td><td><strong>100</strong></td><td><strong>100</strong></td><td><strong>96.4</strong></td><td><strong>100</strong></td><td><strong>100</strong></td></tr>
+          <tr><td>Modular Arithmetic (simple)</td><td><code>1+2&minus;4</code> &rarr; <code>4</code> (mod 5)</td><td><strong>100</strong></td><td><strong>100</strong></td><td>24.2</td><td><strong>100</strong></td><td><strong>100</strong></td></tr>
+          <tr><td>Parity Check <sup>&dagger;</sup></td><td><code>aaabba</code> &rarr; <code>True</code></td><td><strong>100</strong></td><td><strong>100</strong></td><td>52.0</td><td><strong>100</strong></td><td><strong>100</strong></td></tr>
+          <tr><td>Cycle Navigation <sup>&dagger;</sup></td><td><code>011210</code> &rarr; <code>2</code></td><td><strong>100</strong></td><td><strong>100</strong></td><td>61.9</td><td><strong>100</strong></td><td><strong>100</strong></td></tr>
+          <tr><td rowspan="4">Deterministic<br>context-free</td><td>Stack Manipulation</td><td>stack + <code>pop&middot;push a&middot;pop</code> &rarr; final stack</td><td>56.0</td><td>59.1</td><td>57.5</td><td><strong>100</strong></td><td><strong>100</strong></td></tr>
+          <tr><td>Reverse String</td><td><code>aabba</code> &rarr; <code>abbaa</code></td><td>62.0</td><td>60.9</td><td>62.3</td><td><strong>100</strong></td><td><strong>100</strong></td></tr>
+          <tr><td>Modular Arithmetic (brackets)</td><td><code>&minus;(1&minus;2)&middot;(4&minus;3&middot;(&minus;2))</code> &rarr; <code>0</code></td><td>41.3</td><td>59.2</td><td>32.5</td><td><strong>96.1</strong></td><td><strong>95.4</strong></td></tr>
+          <tr><td>Solve Equation <sup>&deg;</sup></td><td>solve for <code>x</code> in a modular equation &rarr; <code>x</code></td><td>51.0</td><td>67.8</td><td>25.7</td><td>56.2</td><td>64.4</td></tr>
+          <tr><td rowspan="7">Context-<br>sensitive</td><td>Duplicate String</td><td><code>abaab</code> &rarr; <code>abaababaab</code></td><td>50.3</td><td>57.6</td><td>52.8</td><td>52.8</td><td><strong>100</strong></td></tr>
+          <tr><td>Missing Duplicate</td><td><code>ww</code> with one symbol hidden &rarr; the symbol</td><td>52.3</td><td>54.3</td><td>56.4</td><td>55.2</td><td><strong>100</strong></td></tr>
+          <tr><td>Odds First</td><td><code>aaabaa</code> &rarr; <code>aaaaba</code> (odd positions, then even)</td><td>51.0</td><td>55.6</td><td>52.8</td><td>51.9</td><td><strong>100</strong></td></tr>
+          <tr><td>Binary Addition</td><td><code>10010+101</code> &rarr; <code>10111</code> (18+5=23)</td><td>50.3</td><td>55.5</td><td>54.3</td><td>52.7</td><td><strong>100</strong></td></tr>
+          <tr><td>Binary Multiplication <sup>&times;</sup></td><td><code>10010&times;101</code> &rarr; <code>1011010</code> (18&times;5=90)</td><td>50.0</td><td>53.1</td><td>52.2</td><td>52.7</td><td>58.5</td></tr>
+          <tr><td>Compute Sqrt</td><td><code>100100</code> &rarr; <code>110</code> (&lfloor;&radic;36&rfloor;=6)</td><td>54.3</td><td>57.5</td><td>52.4</td><td>56.5</td><td>57.8</td></tr>
+          <tr><td>Bucket Sort <sup>&dagger;&#9733;</sup></td><td><code>421302214</code> &rarr; <code>011222344</code></td><td>27.9</td><td><strong>99.3</strong></td><td><strong>91.9</strong></td><td>78.1</td><td>70.7</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size:.85rem;color:var(--muted)">Scores are from the paper's Table 2 (percentages). Annotations follow the paper: <sup>&dagger;</sup> permutation-invariant, <sup>&#9733;</sup> a counting task, <sup>&deg;</sup> needs a nondeterministic controller, <sup>&times;</sup> needs superlinear running time. Note Bucket Sort: though context-sensitive, it is a counting task, which is why the LSTM (\(99.3\)) and even the Transformer (\(91.9\)) beat the stack and tape models on it. The deterministic context-free (DCF) and context-sensitive (CS) split is finer than the textbook context-free vs context-sensitive line; the paper restricts to DCF for its context-free tasks.</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the Transformer caveat)</span></div>
+      <p>Transformers underperform their theoretical expressivity here because the test is <em>length generalization</em>. Positional encodings trained on short inputs do not transfer to long ones, so a transformer that fits the training distribution still falls off a cliff out of range. This is the empirical seam that <a href="../part4/43-training-techniques.html">4.3</a> (positional encodings) and <a href="f2-length-generalization.html">F.2</a> (RASP-L) pick apart.</p>
+    </div>
+
+    <figure class="paper-figure">
+      <img src="../assets/figures/f1-correspondence.png" alt="Nested language classes labeled with neural architectures on the left and their minimal automaton memory models on the right.">
+      <figcaption><span class="figsrc">Figure 1 · Delétang et al. (DeepMind), ICLR 2023 · <a href="https://arxiv.org/abs/2207.02098" target="_blank" rel="noopener">arXiv:2207.02098</a></span> The map the study confirms. Left: each architecture is placed on the hierarchy (FFNN/Transformer at finite, RNN at regular, LSTM at counter, Stack-RNN at context-free, Tape-RNN at context-sensitive). Right: each level's minimal memory model, a finite-state controller plus increasingly powerful memory (counter, stack, tape).</figcaption>
+    </figure>
+
+    <h3>See it: the architecture × hierarchy generalization map</h3>
+    <p>Click a cell to read the verdict. Green means the architecture tends to extrapolate to longer inputs at that level; red means it does not (illustrative summary of the paper's pattern). Read down a column to see how far each model climbs.</p>
+    <div class="widget" id="cm">
+      <div class="wtitle">🗺️ Who generalizes where</div>
+      <div class="whelp">Rows = architectures, columns = Chomsky level. Click any cell for the reading.</div>
+      <div id="cmGrid" style="margin-top:8px;overflow-x:auto"></div>
+      <div id="cmMsg" style="font-family:var(--sans);font-size:.82rem;color:var(--muted);margin-top:8px">Click a cell.</div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>It is a controlled study, not the last word on LLMs.</strong> The tasks are synthetic and the models are modest; chain-of-thought, scale, and tokenization can shift outcomes (<a href="d3-chain-of-thought.html">D.3</a>).</li>
+      <li><strong>"Fails to generalize" is length-relative.</strong> Within the training range, every model does fine; the claim is specifically about extrapolation.</li>
+      <li><strong>Not an expressivity refutation.</strong> Transformers can express more than they learn here; the gap is inductive bias and positional encoding, not raw capacity (see <a href="a5-sensitive-functions.html">A.5</a>, <a href="f2-length-generalization.html">F.2</a>).</li>
+      <li><strong>Architectures are stylized.</strong> Stack-RNN and Tape-RNN are research models; the takeaway is about <em>memory structure</em> as the lever, not these specific implementations.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The map itself.</strong> <a href="../foundations/03-chomsky-hierarchy.html">0.3</a> and the deep dives on context-free (<a href="../foundations/03a-context-free-languages.html">0.3.1</a>) and context-sensitive (<a href="../foundations/03b-context-sensitive-languages.html">0.3.2</a>) languages.</li>
+      <li><strong>The RNN axis.</strong> <a href="e1-rnn-hierarchy.html">E.1</a> explains theoretically why LSTMs count and simple RNNs do not.</li>
+      <li><strong>The empirical playbook.</strong> This paper is the backbone of <a href="../part4/41-empirical-turn.html">4.1</a> and the per-length curves of <a href="../part4/44-analysis-methods.html">4.4</a>.</li>
+      <li><strong>Fixing the Transformer.</strong> <a href="../part4/43-training-techniques.html">4.3</a> and <a href="f2-length-generalization.html">F.2</a> address why and when transformers do extrapolate.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That a massive controlled study (20,910 models, 15 tasks) confirms the Chomsky hierarchy as a predictor of neural length generalization: the architecture's <em>memory structure</em> sets its ceiling. Simple RNNs and Transformers stay near regular, LSTMs add counting, stacks buy context-free, tapes buy context-sensitive. The failures are inductive-bias failures, not capacity or data failures, which is why the rest of Part IV studies how training and positional encoding move the ceiling.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var cols = ["Regular", "Counter", "Context-free", "Context-sensitive"];
+      var rows = [
+        { name: "Simple RNN", g: [1, 0, 0, 0], note: "stays at regular; saturated simple RNNs are finite-state (E.1)" },
+        { name: "Transformer", g: [1, 0, 0, 0], note: "fits training lengths but positional encodings do not transfer, so it rarely extrapolates past regular here" },
+        { name: "LSTM", g: [1, 1, 0, 0], note: "the additive cell counts, so regular and counter tasks generalize (E.1)" },
+        { name: "Stack-RNN", g: [1, 1, 1, 0], note: "a differentiable stack is a PDA's memory, unlocking context-free tasks" },
+        { name: "Tape-RNN", g: [1, 1, 1, 1], note: "a read/write tape is a linear-bounded automaton, reaching context-sensitive tasks" }
+      ];
+      var grid = document.getElementById("cmGrid"), msg = document.getElementById("cmMsg");
+      function cell(bg, txt, title) {
+        return "<td title='" + title + "' style='cursor:pointer;text-align:center;padding:8px 10px;border-radius:6px;background:" + bg +
+          ";color:#fff;font-family:var(--sans);font-size:.74rem;font-weight:700'>" + txt + "</td>";
+      }
+      function build() {
+        var html = "<table style='border-collapse:separate;border-spacing:5px'>";
+        html += "<tr><th></th>" + cols.map(function (c) { return "<th style='font-family:var(--sans);font-size:.72rem;color:var(--muted);font-weight:700;padding:0 4px'>" + c + "</th>"; }).join("") + "</tr>";
+        rows.forEach(function (r, ri) {
+          html += "<tr><td style='font-family:var(--sans);font-size:.78rem;font-weight:700;white-space:nowrap;padding-right:6px'>" + r.name + "</td>";
+          r.g.forEach(function (v, ci) {
+            html += "<td data-r='" + ri + "' data-c='" + ci + "' style='cursor:pointer;text-align:center;padding:8px 12px;border-radius:6px;background:" +
+              (v ? "var(--accent)" : "#ef4444") + ";color:#fff;font-family:var(--sans);font-size:.74rem;font-weight:700'>" + (v ? "✓" : "✗") + "</td>";
+          });
+          html += "</tr>";
+        });
+        html += "</table>";
+        grid.innerHTML = html;
+        grid.querySelectorAll("td[data-r]").forEach(function (td) {
+          td.onclick = function () {
+            var r = rows[+td.getAttribute("data-r")], c = cols[+td.getAttribute("data-c")], v = r.g[+td.getAttribute("data-c")];
+            msg.innerHTML = "<strong>" + r.name + "</strong> on <strong>" + c + "</strong>: " +
+              (v ? "tends to generalize. " : "does not generalize. ") + r.note + ".";
+          };
+        });
+      }
+      build();
+    })();
+  </script>
+</body>
+</html>

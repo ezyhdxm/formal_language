@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A.3 Saturated / log-precision ⊆ TC0</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/a3-saturated-tc0";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread A</span>
+    <h1>A.3 Saturated / log-precision ⊆ TC0</h1>
+    <p class="lead">Relax attention from a single pointer to an average over the best positions, or just use ordinary softmax with realistic precision, and the transformer gains counting and threshold power. The exact ceiling becomes \(\mathsf{TC}^0\): constant-depth circuits of MAJORITY gates. It can count, but it still cannot do anything inherently sequential.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2106.16213 &amp; 2207.00729 · slugs <code>merrill_saturated_threshold_circuits</code>, <code>merrill_parallelism_tradeoff</code> · Merrill, Sabharwal &amp; Smith, TACL 2022 / 2023 (NYU · AI2 · UW)</div>
+      <p class="claim">Saturated (average-hard) attention transformers are contained in \(\mathsf{TC}^0\); and log-precision soft-attention transformers are contained in <em>uniform</em> \(\mathsf{TC}^0\). The very parallelism that makes a forward pass fast is exactly what caps it: \(\mathsf{TC}^0\) cannot solve \(\mathsf{NC}^1\)-hard sequential problems unless \(\mathsf{TC}^0=\mathsf{NC}^1\).</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2106.16213" target="_blank" rel="noopener">arXiv 2106.16213 (Saturated &sube; TC0)</a>
+        <a class="chip" href="https://arxiv.org/abs/2207.00729" target="_blank" rel="noopener">arXiv 2207.00729 (Parallelism tradeoff)</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuit complexity (TC0)</a>
+        <a class="chip" href="a2-hard-attention-ac0.html">A.2 Hard attention &amp; AC0</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 Precision &amp; attention</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>A.2 placed the weakest attention in \(\mathsf{AC}^0\). But real transformers use softmax, and the realistic precision regime is \(O(\log n)\) bits (enough to index \(n\) positions and hold a count up to \(n\); see <a href="../part1/12-the-transformer-precisely.html">1.2</a>). These two papers nail down what that buys: exactly \(\mathsf{TC}^0\). This is <em>the</em> upper bound cited throughout the book, the ceiling that chain-of-thought (<a href="d3-chain-of-thought.html">D.3</a>) and state tracking (<a href="c3-illusion-of-state.html">C.3</a>) are measured against.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/a3-circuit.png" alt="A constant-depth threshold circuit deciding a property of a 5-bit string.">
+      <figcaption><span class="figsrc">Figure 1 · Merrill, Sabharwal &amp; Smith, TACL 2022 · <a href="https://arxiv.org/abs/2106.16213" target="_blank" rel="noopener">arXiv:2106.16213</a></span> A constant-depth threshold circuit. \(\mathsf{TC}^0\) adds MAJORITY (threshold) gates to \(\mathsf{AC}^0\); a saturated transformer's forward pass compiles into exactly this shape.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>Two attention idealizations, one conclusion:</p>
+    <ul>
+      <li><strong>Saturated (average-hard) attention.</strong> Weight is spread <em>uniformly over all</em> positions tied for the maximum score, the limit of softmax as scores are scaled up. This averaging is what gives counting.</li>
+      <li><strong>Log-precision soft attention.</strong> Ordinary softmax where every number is an \(O(\log n)\)-bit float. The realistic model.</li>
+    </ul>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(\(\mathsf{TC}^0\), and why \(\mathsf{AC}^0 \subsetneq \mathsf{TC}^0 \subseteq \mathsf{NC}^1\))</span></div>
+      <p>\(\mathsf{TC}^0\) is \(\mathsf{AC}^0\) plus <strong>MAJORITY</strong> (threshold) gates: constant depth, polynomial size. Threshold gates can count, so PARITY and MAJORITY (impossible in \(\mathsf{AC}^0\)) live here. \(\mathsf{TC}^0\) is contained in \(\mathsf{NC}^1\) (log-depth fan-in-2 circuits); whether the containment is strict is open, but many natural sequential problems are \(\mathsf{NC}^1\)-hard and so conjecturally outside \(\mathsf{TC}^0\).</p>
+    </div>
+
+    <h2>3 · The key idea: averaging is counting, and counting is TC0</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorems <span class="mb-name">(Merrill et al. 2022; Merrill &amp; Sabharwal 2023)</span></div>
+      <ul>
+        <li><strong>Saturated ⊆ \(\mathsf{TC}^0\).</strong> A uniform average over selected positions is a count divided by a count, computable by threshold gates, so the whole saturated forward pass is a constant-depth threshold circuit.</li>
+        <li><strong>Log-precision soft ⊆ uniform \(\mathsf{TC}^0\).</strong> The "parallelism tradeoff": with \(O(\log n)\) precision, each layer is a \(\mathsf{TC}^0\) computation, and a constant stack of them stays in \(\mathsf{TC}^0\). Uniform means the circuit is itself describable by a small machine, ruling out smuggling power into the circuit family.</li>
+      </ul>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the tradeoff, in one sentence)</span></div>
+      <p>Parallelism is the catch, not the prize. A forward pass spends \(O(1)\) sequential depth on \(n\) parallel positions, which is wonderful for throughput but means it cannot follow a long chain of dependencies. In the language of <a href="../foundations/03-chomsky-hierarchy.html">§0.3</a>, the only dynamic programs it runs in one pass are the <em>parallel, associative</em> ones; \(\mathsf{NC}^1\)-hard sequential problems (the \(S_5\) word problem, graph connectivity) need either depth that grows with \(n\) or the serial steps of chain-of-thought.</p>
+    </div>
+
+    <h3>See it: a threshold gate counts</h3>
+    <p>The new power over \(\mathsf{AC}^0\) is the threshold gate. Toggle bits and watch MAJORITY, a single \(\mathsf{TC}^0\) gate that \(\mathsf{AC}^0\) cannot build. Counting like this is what saturated attention's averaging gives a transformer.</p>
+    <div class="widget" id="maj">
+      <div class="wtitle">⚖️ MAJORITY: the gate that defines TC0</div>
+      <div class="whelp">Output is 1 iff more than half the inputs are 1. A constant-depth threshold gate; impossible in AC⁰.</div>
+      <div class="controls">
+        <button id="majAdd">+ bit</button>
+        <button id="majDel">− bit</button>
+        <button id="majRand" class="primary">Randomize</button>
+      </div>
+      <div id="majBits" style="margin:10px 0"></div>
+      <div id="majOut"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not "transformers are weak".</strong> \(\mathsf{TC}^0\) is genuinely powerful: counting, sorting, arithmetic (<a href="../foundations/04-counter-and-dyck.html">§0.4</a>), Dyck-1. The limit is sequentiality, not difficulty.</li>
+      <li><strong>The separation is conditional.</strong> "Can't do \(\mathsf{NC}^1\)-hard tasks" assumes \(\mathsf{TC}^0\neq\mathsf{NC}^1\), a standard but unproven conjecture.</li>
+      <li><strong>Precision matters.</strong> Infinite precision breaks the bound (and stops modeling real hardware); fixed precision is weaker. \(O(\log n)\) is the realistic sweet spot.</li>
+      <li><strong>One pass only.</strong> The ceiling is per forward pass; intermediate decoding escapes it (<a href="d3-chain-of-thought.html">D.3</a>).</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Down a rung.</strong> Strictly above the \(\mathsf{AC}^0\) of unique-hard attention (<a href="a2-hard-attention-ac0.html">A.2</a>).</li>
+      <li><strong>The logic twin.</strong> \(\mathsf{TC}^0\) equals \(\mathsf{FO(M)}\); the logical statement of this bound is <a href="a4-logic-for-transformers.html">A.4</a>.</li>
+      <li><strong>Same ceiling, other models.</strong> SSMs are also \(\mathsf{TC}^0\) (<a href="c3-illusion-of-state.html">C.3</a>); escaping it needs depth (<a href="d2-parallel-log-depth.html">D.2</a>) or CoT (<a href="d3-chain-of-thought.html">D.3</a>).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That saturated attention and log-precision soft attention both land in \(\mathsf{TC}^0\), constant-depth threshold circuits, because attention's averaging is counting and counting is a threshold gate. This is the book's central upper bound: transformers count and sort in one pass but cannot follow inherently sequential dependencies unless \(\mathsf{TC}^0=\mathsf{NC}^1\).</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var bits = [1, 0, 1, 1, 0], bitsEl = document.getElementById("majBits"), out = document.getElementById("majOut");
+      function renderBits() {
+        bitsEl.innerHTML = "";
+        bits.forEach(function (b, i) {
+          var c = document.createElement("button");
+          c.textContent = b;
+          c.style.cssText = "width:30px;height:30px;margin-right:5px;border-radius:7px;cursor:pointer;border:1px solid var(--border);font-family:var(--mono);font-weight:700;background:" +
+            (b ? "var(--accent)" : "var(--bg-elev)") + ";color:" + (b ? "#fff" : "var(--text)") + ";";
+          c.onclick = function () { bits[i] ^= 1; render(); };
+          bitsEl.appendChild(c);
+        });
+      }
+      function render() {
+        renderBits();
+        var ones = bits.reduce(function (a, x) { return a + x; }, 0), n = bits.length, maj = ones * 2 > n ? 1 : 0;
+        out.innerHTML = "<div style='font-family:var(--sans);font-size:.9rem'>" + ones + " of " + n + " bits are 1 &nbsp;→&nbsp; MAJORITY = <b style='color:" +
+          (maj ? "var(--accent-2)" : "var(--muted)") + "'>" + maj + "</b></div>" +
+          "<div style='font-family:var(--sans);font-size:.8rem;color:var(--text-soft);margin-top:3px'>A single threshold gate decides this. AC⁰ cannot; TC⁰ (and a saturated transformer) can.</div>";
+      }
+      document.getElementById("majAdd").onclick = function () { if (bits.length < 15) { bits.push(Math.round(Math.random())); render(); } };
+      document.getElementById("majDel").onclick = function () { if (bits.length > 1) { bits.pop(); render(); } };
+      document.getElementById("majRand").onclick = function () { bits = bits.map(function () { return Math.round(Math.random()); }); render(); };
+      render();
+    })();
+  </script>
+</body>
+</html>

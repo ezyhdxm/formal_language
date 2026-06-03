@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>H.5 Probing how GPT learns a grammar</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/h5-cfg-probing";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread H</span>
+    <h1>H.5 Probing how GPT learns a grammar</h1>
+    <p class="lead">Train a GPT from scratch on strings drawn from a synthetic context-free grammar deep enough to require dynamic programming to parse. It learns to generate near-perfectly valid strings. Allen-Zhu &amp; Li then open the hood: linear probes show the hidden states implicitly encode the parse tree, and attention behaves like the grammar's dynamic program.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2305.13673 · source slug <code>allenzhu_physics_cfg</code> · Allen-Zhu &amp; Li, "Physics of Language Models: Part 1, Learning Hierarchical Language Structures" (Meta / MBZUAI)</div>
+      <p class="claim">On synthetic CFGs that are long, deeply nested and locally ambiguous, a generative (GPT-style) transformer learns the language; its last-layer hidden states almost exactly encode each token's non-terminal ancestors and constituent boundaries, and attention concentrates between adjacent NT boundaries, mirroring the CFG's dynamic-programming parser. Several corollaries follow about positional encodings, uniform attention, encoder-only models and robustness.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2305.13673" target="_blank" rel="noopener">arXiv 2305.13673</a>
+        <a class="chip" href="https://physics.allen-zhu.com/home" target="_blank" rel="noopener">physics.allen-zhu.com</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/03a-context-free-languages.html">0.3.1 Context-free languages</a>
+        <a class="chip" href="../part4/44-analysis-methods.html">4.4 Analysis methods (probing)</a>
+        <a class="chip" href="h2-symbolic-reasoning.html">H.2 Symbolic reasoning</a>
+        <a class="chip" href="b6-pushdown-layers.html">B.6 Pushdown layers</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Real code and markup are nested: HTML tags, code brackets, arithmetic. To know whether a language model truly tracks structure rather than memorizing surface n-grams, you need a setting where the ground-truth structure is known exactly. A synthetic <span class="term" data-tip="Context-free grammar: rules that rewrite non-terminal symbols into strings of terminals and non-terminals, generating nested, hierarchical structure.">CFG</span> gives that: every training string has a known parse tree, so you can probe the model and ask "does the hidden state at position \(i\) know which constituent it sits inside?" This is the cleanest available answer to "how does a transformer learn hierarchical structure", and a direct analog for bracket and tag completion.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/h5-cfg.png" alt="Probing results: linear probes recover non-terminal ancestor information from the hidden states of a pre-trained generative model, almost exactly at non-terminal boundaries.">
+      <figcaption><span class="figsrc">Figure 5 · Allen-Zhu &amp; Li, Physics of Language Models Part 1 · <a href="https://arxiv.org/abs/2305.13673" target="_blank" rel="noopener">arXiv:2305.13673</a></span> After pre-training, the generative model's hidden states implicitly encode non-terminal ancestor information, recoverable by linear probes, and most sharply at constituent boundaries.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>The authors design a family of synthetic CFGs (the <code>cfg3</code> family) whose strings are long (hundreds of tokens), deeply nested, and <em>locally ambiguous</em>: the correct parse cannot be read off greedily, it requires a dynamic-programming (CYK-style) parse. For intuition, a toy grammar with rules \(S\to AB,\ A\to a\,a,\ B\to b\mid A\,b\) generates flat token strings like <code>a a b</code> and <code>a a a a b</code>, each hiding a parse tree the model never sees directly; the cfg3 grammars are far deeper, but the principle, recovering hidden structure from a flat string, is the same.</p>
+
+    <h3>The training goal</h3>
+    <p>The objective is the plainest one possible: pre-train a decoder-only <strong>GPT-2 small</strong> (12 layers, 12 heads, 768 dimensions, about 86M parameters) <em>from scratch</em> on a large corpus of strings sampled from <em>one</em> grammar, treating each terminal symbol as a token, with the ordinary <strong>autoregressive next-token cross-entropy</strong> loss. The parse tree is never supplied: the only training signal is the flat token stream, so any structure the model ends up representing has to be inferred. At test time it generates by multinomial sampling (temperature 1) and is judged on whether the completion is grammatical. (Because absolute positions hurt here, they also use relative-position and rotary variants, \(\texttt{GPT}_{\mathsf{rel}}\) and \(\texttt{GPT}_{\mathsf{rot}}\).)</p>
+
+    <h3>The grammars they train on</h3>
+    <p>There is essentially one <em>kind</em> of task (learn a grammar by language modeling), instantiated on a graded family of grammars. The seven primary CFGs all have depth \(L=7\) and symbol counts \((1,3,3,3,3,3,3)\) per level (one root, three symbols at each deeper level, three terminals); difficulty is tuned by the rule degree \(|\mathcal{R}(a)|\), the number of productions each non-terminal may choose from. More productions means more ambiguity and a harder parse.</p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Grammar</th><th>Rule degree \(|\mathcal{R}(a)|\)</th><th>Difficulty</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>cfg3e1</code>, <code>cfg3e2</code></td><td>many symbols / level</td><td>very easy</td><td>extra NT/T symbols per level make greedy parsing possible</td></tr>
+          <tr><td><code>cfg3b</code></td><td>2 (+ distinct adjacent pairs)</td><td>baseline hard</td><td>the &ldquo;canonical&rdquo; grammar used for the probing study</td></tr>
+          <tr><td><code>cfg3i</code></td><td>2</td><td>harder</td><td>drops the distinctness constraint of <code>cfg3b</code></td></tr>
+          <tr><td><code>cfg3h</code></td><td>2 or 3</td><td>harder still</td><td></td></tr>
+          <tr><td><code>cfg3g</code></td><td>3</td><td>harder</td><td></td></tr>
+          <tr><td><code>cfg3f</code></td><td>3 or 4</td><td>hardest</td><td>the showcase grammar (Figures 1, 2); strings average \(>200\) tokens</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size:.85rem;color:var(--muted)">Fewer NT/T symbols per level is <em>harder</em>, not easier, because it blocks greedy parsing and forces genuine dynamic programming. Appendix families extend the study: <code>cfg8</code>, <code>cfg9</code>, <code>cfg0</code> (max depth 11), <em>implicit</em> CFGs (each terminal becomes a bag of 90 or 300 observable tokens, 8 variants built from <code>cfg3i</code>), and a real grammar extracted from the Penn Treebank (44 symbols, 156 rules).</p>
+
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(NT-ancestor and NT-boundary)</span></div>
+      <p>For a token at position \(i\) and a tree level \(\ell\), the <strong>NT-ancestor</strong> \(s_\ell(i)\) is the non-terminal symbol of the level-\(\ell\) constituent that contains position \(i\); the <strong>NT-boundary</strong> \(b_\ell(i)=1\) marks whether \(i\) is the last token of a level-\(\ell\) constituent (the authors also track \(p_\ell(i)\), <em>which</em> level-\(\ell\) subtree from the left position \(i\) falls in). Together these labels are exactly the parse tree, recast as per-position targets a probe can predict.</p>
+    </div>
+    <div class="mathblock ex">
+      <div class="mb-h">Example <span class="mb-name">(NT-ancestor and NT-boundary on a tiny tree)</span></div>
+      <p>Take a small depth-3 grammar with root \(S\) and rules \(S\to A\,B\), \(A\to a\,a\), \(B\to b\,a\). Its one derivation produces the flat string <code>a a b a</code> (positions 1 to 4), hiding this parse tree:</p>
+      <pre style="font-family:var(--mono);font-size:.85rem;line-height:1.5;background:var(--bg-elev);border:1px solid var(--border);border-radius:6px;padding:10px 12px;overflow-x:auto">level 1:            S                (spans positions 1-4)
+                  /   \
+level 2:        A       B            (A: 1-2,  B: 3-4)
+               / \     / \
+level 3:      a   a   b   a
+position:     1   2   3   4</pre>
+      <p>Reading the tree level by level assigns each position its labels. The model sees only the bottom row (<code>a a b a</code>); everything else is what the probe must recover:</p>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Position \(i\)</th><th>Token</th><th>\(s_1(i)\)</th><th>\(s_2(i)\)</th><th>\(p_2(i)\)</th><th>\(b_2(i)\)</th><th>\(b_1(i)\)</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td><code>a</code></td><td>\(S\)</td><td>\(A\)</td><td>1</td><td>0</td><td>0</td></tr>
+            <tr><td>2</td><td><code>a</code></td><td>\(S\)</td><td>\(A\)</td><td>1</td><td>1</td><td>0</td></tr>
+            <tr><td>3</td><td><code>b</code></td><td>\(S\)</td><td>\(B\)</td><td>2</td><td>0</td><td>0</td></tr>
+            <tr><td>4</td><td><code>a</code></td><td>\(S\)</td><td>\(B\)</td><td>2</td><td>1</td><td>1</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>So the level-2 ancestor \(s_2\) reads \(A,A,B,B\): positions 1 to 2 sit inside constituent \(A\), positions 3 to 4 inside \(B\). The level-2 boundary \(b_2\) fires at positions 2 and 4, the last token of each level-2 constituent, and the level-1 boundary \(b_1\) fires only at position 4, the end of the whole \(S\). The probe reads the model's hidden state at position \(i\) and tries to predict these labels; the headline finding is that it can, almost exactly, and most sharply at the boundary positions where \(b_\ell=1\).</p>
+    </div>
+    <p>The measured quantities (the &ldquo;tasks&rdquo; in the analysis sense) are: <strong>generation accuracy</strong> (is the completion grammatical), tested both from scratch (cut \(c=0\)) and completing a length-50 prefix (\(c=50\)); <strong>diversity</strong> via entropy and a birthday-paradox support bound (to rule out memorization); <strong>KL divergence</strong> to the true grammar distribution; <strong>multi-head linear probing</strong> of hidden states for \(s_\ell(i)\) and \(b_\ell(i)\); <strong>attention pattern</strong> analysis after removing the position bias; and <strong>robustness</strong> to corrupted prefixes under three perturbation types.</p>
+
+    <h2>3 · The key idea: the model rebuilds the parser inside itself</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Findings <span class="mb-name">(Allen-Zhu &amp; Li)</span></div>
+      <ul>
+        <li><strong>It learns the language.</strong> The GPT generates strings that are almost always grammatical, with low KL to the true grammar distribution, even at the deepest, most ambiguous levels.</li>
+        <li><strong>Hidden states encode the tree.</strong> Linear probes recover \(s_\ell(i)\) and \(b_\ell(i)\) <em>almost exactly</em>, and most sharply right at NT boundaries. Shallow structure is captured in early layers, deeper structure in later layers, a learned hierarchy that mirrors the grammar.</li>
+        <li><strong>Attention implements the DP.</strong> With position bias removed, tokens at the end of one constituent attend to the ends of the most adjacent constituents, exactly the "combine adjacent subproblems" move of a dynamic-programming parser. This is <em>boundary-based attention</em>.</li>
+      </ul>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the experiments show)</span></div>
+      <p>The model is GPT-2 small (12 layers, 12 heads, 768 dimensions, about 86M parameters) trained from scratch on the \(\mathsf{cfg3}\) family (depth-7 grammars whose strings exceed 200 tokens). It generates strings that satisfy the grammar with near-perfect accuracy, both from scratch (cut \(c=0\)) and when completing a length-50 prefix (\(c=50\)), and a birthday-paradox check shows the output support exceeds the model's parameter count, so it is not memorizing. Multi-head linear probes recover the NT ancestors and boundaries almost exactly at constituent boundaries, while encoder-only DeBERTa trained with masked language modeling fails to store the deep NT information there. Robustness scales with training noise: a cleanly trained model holds only about \(30\%\) accuracy on corrupted prefixes, but pre-training on perturbed data (a \(0.1\) fraction or all of it) lifts robust accuracy to roughly \(79\%\), \(82\%\) and \(60\%\) across the three perturbation types.</p>
+    </div>
+    <div class="mathblock cor">
+      <div class="mb-h">Corollaries <span class="mb-name">(design lessons)</span></div>
+      <ul>
+        <li><strong>Positional encodings.</strong> Relative and rotary positions learn these grammars far better than absolute positions, which fit the boundary-relative computation poorly.</li>
+        <li><strong>Uniform attention is surprisingly strong</strong> for these tasks, a hint that much of the work is aggregation, not precise pointer-following.</li>
+        <li><strong>Encoder-only models lag.</strong> BERT/DeBERTa-style masked encoders struggle on the deepest CFGs relative to a generative GPT.</li>
+        <li><strong>Structural noise helps robustness.</strong> Injecting grammatical perturbations during pre-training makes the model more robust to corrupted prompts at inference.</li>
+      </ul>
+    </div>
+
+    <h3>See it: boundary-based attention as a parser</h3>
+    <p>Type a nested string. The widget marks constituent boundaries and draws the boundary-to-boundary attention edges the paper reports: each closing boundary "looks back" to the nearest enclosing boundaries, just like merging adjacent DP cells.</p>
+    <div class="widget" id="cfg">
+      <div class="wtitle">🌳 Constituent boundaries &amp; DP-style attention</div>
+      <div class="whelp">Boundaries are the last token of each nested group; arrows show boundary-to-boundary attention.</div>
+      <div class="controls">
+        <input id="cfgIn" value="( a ( b c ) ( d ( e ) ) )" style="font-family:var(--mono);width:min(100%,360px);padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+        <button id="cfgGo" class="primary">Parse</button>
+      </div>
+      <div id="cfgOut" style="margin-top:12px;overflow-x:auto"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Synthetic, not English.</strong> The grammars are designed to isolate hierarchy; natural language adds semantics, long-range dependencies and noise.</li>
+      <li><strong>Decodable is not the whole story.</strong> Probes show the tree is <em>present</em> in the activations; whether every probed feature is <em>causally used</em> is a separate question (compare <a href="h6-dyck-interpretability.html">H.6</a>).</li>
+      <li><strong>"DP-like" is an analogy.</strong> The attention resembles a dynamic program after position bias is removed; it is not a proof that the model runs CYK.</li>
+      <li><strong>Scale and grammar choice matter.</strong> Results are reported for specific CFG depths and model sizes.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Probing methodology.</strong> A flagship example for <a href="../part4/44-analysis-methods.html">4.4</a>: known ground-truth labels (the parse tree) make linear probing diagnostic rather than suggestive.</li>
+      <li><strong>Architectural stack-tracking.</strong> Complements <a href="b6-pushdown-layers.html">B.6</a> (pushdown layers) and the Dyck constructions of <a href="b3-bounded-hierarchical.html">B.3</a>.</li>
+      <li><strong>Positional encodings.</strong> The PE corollary connects to the length-generalization story of <code>kazemnejad_nope_length_gen</code>.</li>
+      <li><strong>Bracket / tag completion.</strong> The boundary-based attention is the mechanistic template behind code-bracket and HTML-tag matching.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>On deep synthetic CFGs a GPT learns the language, and its hidden states linearly encode the full parse tree (NT ancestors and boundaries), sharpest at constituent boundaries, while attention merges adjacent constituents like a dynamic program. Relative/rotary positions and even uniform attention do well; encoder-only models lag; structural noise aids robustness. Decodability here is strong, with the causal-use caveat picked up in H.6.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var IN = document.getElementById("cfgIn"), out = document.getElementById("cfgOut");
+      function render() {
+        var toks = IN.value.trim().split(/\s+/).filter(Boolean);
+        var stack = [], closeAt = {}, openOf = {}, ok = true;
+        for (var i = 0; i < toks.length; i++) {
+          if (toks[i] === "(") stack.push(i);
+          else if (toks[i] === ")") { if (!stack.length) { ok = false; break; } var o = stack.pop(); closeAt[i] = true; openOf[i] = o; }
+        }
+        if (stack.length) ok = false;
+        if (!ok) { out.innerHTML = "<span style='color:#dc2626;font-family:var(--sans)'>Not balanced. Use matched ( ) around groups.</span>"; return; }
+        var W = Math.max(360, toks.length * 34), H = 120, pad = 18, n = toks.length;
+        function cx(i) { return pad + (n <= 1 ? 0 : i / (n - 1) * (W - 2 * pad)); }
+        var svg = "<svg width='" + W + "' height='" + H + "' viewBox='0 0 " + W + " " + H + "'>";
+        var closes = Object.keys(closeAt).map(Number).sort(function (a, b) { return a - b; });
+        for (var c = 1; c < closes.length; c++) {
+          var a = closes[c - 1], b = closes[c];
+          var x1 = cx(a), x2 = cx(b), my = 30, r = (x2 - x1) / 2;
+          svg += "<path d='M" + x1 + " 70 Q" + ((x1 + x2) / 2) + " " + (70 - Math.min(48, r)) + " " + x2 + " 70' fill='none' stroke='var(--accent)' stroke-width='1.6' marker-end='url(#ar)'/>";
+        }
+        svg += "<defs><marker id='ar' markerWidth='7' markerHeight='7' refX='5' refY='3' orient='auto'><path d='M0,0 L6,3 L0,6 z' fill='var(--accent)'/></marker></defs>";
+        for (var i = 0; i < n; i++) {
+          var isB = closeAt[i];
+          svg += "<circle cx='" + cx(i) + "' cy='70' r='" + (isB ? 8 : 5) + "' fill='" + (isB ? "var(--accent-2)" : "var(--bg-elev)") + "' stroke='var(--border)'/>";
+          svg += "<text x='" + cx(i) + "' y='95' font-size='12' text-anchor='middle' font-family='monospace' fill='var(--text)'>" + toks[i] + "</text>";
+        }
+        svg += "</svg>";
+        out.innerHTML = svg + "<div style='font-family:var(--sans);font-size:.82rem;color:var(--text-soft);margin-top:4px'>Filled dots are constituent boundaries (NT ends). Arrows are boundary-to-boundary attention: each boundary attends to the previous one, merging adjacent subtrees like a DP parse.</div>";
+      }
+      document.getElementById("cfgGo").onclick = render;
+      render();
+    })();
+  </script>
+</body>
+</html>

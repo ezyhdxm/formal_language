@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A.2 Hard attention & AC0</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/a2-hard-attention-ac0";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread A</span>
+    <h1>A.2 Hard attention &amp; AC0</h1>
+    <p class="lead">Make attention as sharp as possible, each head picks exactly one position, and the whole transformer collapses into a constant-depth circuit of AND/OR gates. That places unique-hard-attention transformers squarely inside \(\mathsf{AC}^0\), which immediately rules out PARITY, Dyck, and even MAJORITY.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2204.06618 · source slug <code>hao_hard_attention_circuit</code> · Hao, Angluin &amp; Frank, TACL 2022 (Yale)</div>
+      <p class="claim">Transformers with general unique-hard attention (each head attends to a single position) recognize only languages in \(\mathsf{AC}^0\), constant-depth, polynomial-size circuits of unbounded-fan-in AND/OR gates. Since PARITY \(\notin \mathsf{AC}^0\), no such transformer recognizes parity (or Dyck) at all lengths; the result sharpens exactly where attention's "hardness" sits in the circuit hierarchy.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2204.06618" target="_blank" rel="noopener">arXiv 2204.06618</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuit complexity (AC0)</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 Attention types</a>
+        <a class="chip" href="a1-hahn-limitations.html">A.1 Hahn's limits</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>"What can a transformer compute in one pass?" only has an answer once you fix the attention type (<a href="../part1/12-the-transformer-precisely.html">1.2</a>). This chapter pins the <em>weakest</em> realistic variant. <span class="term" data-tip="Unique-hard attention: each head places all its weight on a single position (the argmax of the scores), breaking ties by a fixed rule.">Unique-hard attention</span> is the cleanest to analyze and gives the tightest upper bound, a precise circuit class. Knowing that bound tells you, with certainty, which formal languages are impossible for this idealization, and it anchors the softer variants studied in A.3.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/a2-guhat.png" alt="Activation values computed by a unique-hard-attention (GUHAT) transformer recognizing palindromes, layer by layer.">
+      <figcaption><span class="figsrc">Figure 1 · Hao, Angluin &amp; Frank, TACL 2022 · <a href="https://arxiv.org/abs/2204.06618" target="_blank" rel="noopener">arXiv:2204.06618</a></span> Activation values of a unique-hard-attention transformer, traced layer by layer on an input. Each head's output is determined by a single selected position, which is what lets the whole computation be rewritten as a constant-depth circuit.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>The model is <strong>GUHAT</strong>, general unique-hard-attention transformers: standard architecture, but every attention head puts all its mass on the single position with the highest score (ties broken by a fixed rule, e.g. leftmost). Numbers and positions are otherwise unrestricted; the point is the attention shape, not precision.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(\(\mathsf{AC}^0\))</span></div>
+      <p>\(\mathsf{AC}^0\) is the class of languages decided by circuit families of <strong>constant depth</strong> and <strong>polynomial size</strong> using NOT gates and <em>unbounded-fan-in</em> AND/OR gates. It is the home of "local, shallow" computation; famously PARITY \(\notin \mathsf{AC}^0\) (<a href="../foundations/06-circuit-complexity.html">0.6</a>).</p>
+    </div>
+
+    <h2>3 · The key idea: a unique pointer unrolls into AC0</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Hao, Angluin &amp; Frank 2022)</span></div>
+      <p>Every language recognized by a GUHAT transformer is in \(\mathsf{AC}^0\). Consequently no GUHAT transformer recognizes PARITY, Dyck-1/Dyck-\(k\), or MAJORITY, since none of these lie in \(\mathsf{AC}^0\). (As reminders: MAJORITY accepts <code>1 1 0 1</code> because three of the four bits are 1, and rejects <code>1 0 0</code>; the PALINDROME of the figure accepts <code>a b a</code> but rejects <code>a b b</code>.)</p>
+    </div>
+    <p>The argument is structural. Because each head selects one position, the value it reads is a function of a single coordinate chosen by comparisons among the scores. A comparison is a constant-depth Boolean circuit; a fixed number of layers and heads composes only constantly many such circuits. Unrolling the whole forward pass over the \(n\) positions therefore yields a constant-depth, polynomial-size AND/OR circuit, the definition of \(\mathsf{AC}^0\). The lower-bound half is then inherited for free: anything not in \(\mathsf{AC}^0\) is unreachable.</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the hardness ladder of attention)</span></div>
+      <p>This is the bottom rung of a ladder built in the next chapters. Unique-hard attention sits in \(\mathsf{AC}^0\); <em>average</em>-hard (saturated) and log-precision soft attention climb to \(\mathsf{TC}^0\) (A.3), which adds counting/threshold power and so does capture MAJORITY and Dyck-1. The single design choice, how sharply a head commits, moves the model across a strict circuit boundary \(\mathsf{AC}^0 \subsetneq \mathsf{TC}^0\).</p>
+    </div>
+
+    <h3>See it: a unique-hard head is one pointer</h3>
+    <p>A unique-hard head reduces to "find the one position the score function points at". Pick a rule and watch the single selected column; that argmax-of-comparisons is exactly what compiles into constant depth.</p>
+    <div class="widget" id="uh">
+      <div class="wtitle">🎯 Unique-hard attention selects one position</div>
+      <div class="whelp">All weight lands on a single key; the read value is a function of one coordinate.</div>
+      <div class="controls">
+        <input id="uhIn" value="a b a c a b" style="font-family:var(--mono);width:min(100%,260px);padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+        <label style="font-family:var(--sans);font-size:.85rem">head rule:
+          <select id="uhRule" style="font-family:var(--mono);padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+            <option value="first">first token</option>
+            <option value="last">last token</option>
+            <option value="firsta">first 'a'</option>
+          </select>
+        </label>
+      </div>
+      <div id="uhOut" style="margin-top:12px;overflow-x:auto"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not about soft attention.</strong> Real transformers use softmax; this is the unique-hard idealization. Softmax with log precision is weaker than infinite precision but stronger than GUHAT, it reaches \(\mathsf{TC}^0\) (A.3).</li>
+      <li><strong>Average-hard is different.</strong> Spreading weight uniformly over <em>all</em> argmax positions (saturated attention) escapes \(\mathsf{AC}^0\); the bound is specific to <em>unique</em>-hard.</li>
+      <li><strong>An upper bound, not a learning claim.</strong> It says which languages are representable, not which are learned by gradient descent.</li>
+      <li><strong>Asymptotic.</strong> The impossibility is "for all lengths"; a GUHAT model can of course memorize parity up to a fixed length.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The circuit ruler.</strong> Directly uses \(\mathsf{AC}^0\) and PARITY \(\notin \mathsf{AC}^0\) from <a href="../foundations/06-circuit-complexity.html">0.6</a>.</li>
+      <li><strong>Up one rung.</strong> Saturated / log-precision attention lands in \(\mathsf{TC}^0\) in <a href="a3-saturated-tc0.html">A.3</a>; the logic view is <a href="a4-logic-for-transformers.html">A.4</a>.</li>
+      <li><strong>Same barrier, soft version.</strong> Hahn's robustness limit (<a href="a1-hahn-limitations.html">A.1</a>) and the survey's reconciliation (<a href="g1-survey.html">G.1</a>).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That unique-hard-attention transformers (GUHAT) recognize exactly the \(\mathsf{AC}^0\) fraction, because one pointer per head unrolls into a constant-depth AND/OR circuit, so PARITY, Dyck and MAJORITY are all impossible for them. This is the lowest rung of attention's circuit-hardness ladder; A.3 climbs to \(\mathsf{TC}^0\).</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var IN = document.getElementById("uhIn"), R = document.getElementById("uhRule"), out = document.getElementById("uhOut");
+      function pick(toks, rule) {
+        if (rule === "first") return 0;
+        if (rule === "last") return toks.length - 1;
+        for (var i = 0; i < toks.length; i++) if (toks[i] === "a") return i;
+        return -1;
+      }
+      function render() {
+        var toks = IN.value.trim().split(/\s+/).filter(Boolean);
+        if (!toks.length) { out.innerHTML = ""; return; }
+        var sel = pick(toks, R.value), n = toks.length;
+        var W = Math.max(300, n * 46), pad = 24;
+        function cx(i) { return pad + (n <= 1 ? 0 : i / (n - 1) * (W - 2 * pad)); }
+        var qx = W - pad, svg = "<svg width='" + W + "' height='110' viewBox='0 0 " + W + " 110'>";
+        svg += "<defs><marker id='uhar' markerWidth='7' markerHeight='7' refX='5' refY='3' orient='auto'><path d='M0,0 L6,3 L0,6 z' fill='var(--accent)'/></marker></defs>";
+        for (var i = 0; i < n; i++) {
+          var on = i === sel;
+          if (on) svg += "<line x1='" + qx + "' y1='40' x2='" + cx(i) + "' y2='55' stroke='var(--accent)' stroke-width='2.4' marker-end='url(#uhar)'/>";
+          svg += "<circle cx='" + cx(i) + "' cy='62' r='" + (on ? 11 : 7) + "' fill='" + (on ? "var(--accent-2)" : "var(--bg-elev)") + "' stroke='var(--border)'/>";
+          svg += "<text x='" + cx(i) + "' y='86' font-size='12' text-anchor='middle' font-family='monospace' fill='var(--text)'>" + toks[i] + "</text>";
+        }
+        svg += "<circle cx='" + qx + "' cy='32' r='6' fill='var(--accent)'/><text x='" + qx + "' y='20' font-size='9' text-anchor='middle' fill='var(--muted)' font-family='sans-serif'>query</text>";
+        svg += "</svg>";
+        out.innerHTML = svg + "<div style='font-family:var(--sans);font-size:.84rem;color:var(--text-soft);margin-top:4px'>" +
+          (sel < 0 ? "no match: the head reads a default." : "All weight on position " + (sel + 1) + " (value '" + toks[sel] + "'). One pointer, decided by comparisons, compiles to constant depth: that is why GUHAT ⊆ AC⁰.") + "</div>";
+      }
+      IN.oninput = render; R.onchange = render; render();
+    })();
+  </script>
+</body>
+</html>

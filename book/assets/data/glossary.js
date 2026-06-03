@@ -1,0 +1,108 @@
+/* Glossary of technical terms for hover tooltips.
+ * In any page, wrap a term's first mention like:
+ *   <span class="term" data-term="LBA">LBA</span>
+ * book.js attaches the matching definition (by data-term, else by the visible
+ * text) and shows it on hover/focus. You can override inline with data-tip="…".
+ * Definitions are short and grounded in the book's sources.
+ */
+window.GLOSSARY = {
+  "alphabet": "A finite set of symbols, written Σ, from which strings are built.",
+  "string": "A finite sequence of symbols drawn from an alphabet.",
+  "formal language": "A set of strings over a fixed alphabet (any subset of Σ*).",
+  "grammar": "A finite set of rewrite rules (productions) that generates a language from a start symbol.",
+  "production": "A rewrite rule 'left side → right side' used to derive strings in a grammar.",
+  "derivation": "A sequence of rule applications (written ⇒) producing a string from the start symbol.",
+
+  "finite automaton": "A finite-state machine with no writable memory; recognizes exactly the regular languages.",
+  "DFA": "Deterministic finite automaton: a finite-state machine with exactly one transition per (state, symbol).",
+  "NFA": "Nondeterministic finite automaton: like a DFA but a (state, symbol) pair may lead to zero, one, or several states; it accepts if some run ends in an accepting state.",
+  "epsilon-NFA": "An NFA that may also take epsilon-transitions, changing state without consuming an input symbol.",
+  "subset construction": "The powerset algorithm converting any NFA to an equivalent DFA whose states are sets of NFA states; can cause an exponential blow-up.",
+  "Kleene's theorem": "Regular expressions, DFAs, NFAs, and epsilon-NFAs all describe exactly the same class: the regular languages.",
+  "regular language": "A language recognized by a finite automaton; the lowest rung of the Chomsky hierarchy.",
+
+  "context-free": "Languages recognized by a pushdown automaton (one stack); production form A → γ.",
+  "context-free grammar": "A grammar whose every production has a single variable on the left: A → γ.",
+  "CFG": "Context-free grammar: every production rewrites a single variable, A → γ.",
+  "PDA": "Pushdown automaton: a finite-state machine plus one stack, of which only the top entry is accessible.",
+  "pushdown automaton": "A finite-state machine plus one stack (only the top entry is accessible); recognizes context-free languages.",
+  "stack": "A last-in-first-out memory: you can only read or remove the most recently added (top) item.",
+
+  "counter language": "A language recognized by a finite-state machine with one or more unbounded integer counters; strictly between regular and context-sensitive.",
+  "Dyck": "The balanced-bracket language; Dyck-1 uses one bracket type, Dyck-k uses k properly-nested types.",
+  "Shuffle-Dyck": "An interleaving of several independent Dyck-1 languages; each bracket type must balance on its own (a counter language).",
+
+  "context-sensitive": "Languages recognized by a linear-bounded automaton; production form αAβ → αγβ (rewrite a variable in context).",
+  "LBA": "Linear-bounded automaton: a Turing machine allowed to use only the tape cells that originally held the input (memory linear in input length).",
+  "linear-bounded automaton": "A Turing machine restricted to the tape cells holding the input, so its working memory is linear in the input length.",
+  "non-contracting": "A grammar rule whose right side is at least as long as its left side, so derivations never shrink the string.",
+
+  "tape": "A Turing machine's memory: an unbounded strip of cells (one symbol each) scanned by a movable read/write head.",
+  "Turing machine": "A finite-state controller with a read/write head on an unbounded tape; the standard model of any computation (HMU §8.2).",
+  "TM": "Turing machine: a finite-state controller with a read/write head on an unbounded tape.",
+  "recursively enumerable": "A language some Turing machine accepts: it halts and says yes on every member, but may run forever on non-members (semi-decidable).",
+  "recursive": "A language some Turing machine decides: it always halts with the correct yes/no answer (decidable).",
+  "decidable": "Solvable by a Turing machine that always halts with the correct yes/no answer.",
+  "semi-decidable": "A Turing machine halts and says yes on members of the language, but may never halt on non-members.",
+  "halting problem": "Given a program and an input, decide whether it eventually halts; proven undecidable.",
+  "undecidable": "Not solvable by any Turing machine that always halts; no general algorithm exists.",
+  "diagonalization": "A self-reference argument (Cantor, Turing) that builds an object differing from every entry in a list.",
+  "Chomsky hierarchy": "The ladder of language classes: Regular ⊊ Context-free ⊊ Context-sensitive ⊊ Recursively enumerable.",
+
+  "Turing-complete": "Able to simulate any Turing machine, hence to compute anything computable (often requires unbounded steps/precision).",
+  "chain of thought": "Letting a model emit intermediate tokens before its final answer, adding serial computation steps.",
+  "TC0": "Constant-depth, polynomial-size circuits with threshold (majority) gates; a class that captures fixed-depth transformers.",
+  "AC0": "Constant-depth, polynomial-size circuits with AND/OR/NOT gates of unbounded fan-in (no majority gates).",
+  "transformer": "A self-attention based sequence model; processes all positions in parallel with a fixed number of layers.",
+  "LSTM": "Long short-term memory: a recurrent network whose gated cell state can implement counters.",
+  "pumping lemma": "A test for non-membership in a class: long enough strings must contain a repeatable region; if none works, the language is outside the class.",
+
+  "Church-Turing thesis": "The claim that every effectively computable function is computable by a Turing machine; all reasonable models of computation agree.",
+  "universal Turing machine": "A single Turing machine that simulates any other given its description as input, the basis of the stored-program computer.",
+  "computable": "A function is computable if some Turing machine outputs its value and halts on every input.",
+  "reduction": "Transforming problem A into problem B so that solving B solves A; if A is undecidable, so is B.",
+  "Rice's theorem": "Every non-trivial property of the function a program computes is undecidable.",
+  "busy beaver": "A function counting the most steps a tiny halting Turing machine can take; grows faster than any computable function.",
+
+  "Boolean circuit": "A directed acyclic graph of AND/OR/NOT (and possibly other) gates computing a function of its input bits.",
+  "circuit family": "One Boolean circuit per input length, since a single circuit has a fixed number of inputs.",
+  "fan-in": "The number of inputs a gate takes; 'unbounded fan-in' lets one gate read all n bits at once.",
+  "threshold gate": "A gate that outputs 1 when at least k of its inputs are 1; MAJORITY is the k = n/2 case.",
+  "MAJORITY": "The function that is 1 when more than half of its input bits are 1; computable by one threshold gate.",
+  "depth": "The length of the longest input-to-output path in a circuit; for transformers it is essentially the layer count.",
+  "ACC0": "AC0 augmented with modular-counting (MOD-m) gates; sits between AC0 and TC0.",
+  "NC1": "Languages decided by Boolean circuits of logarithmic depth and bounded fan-in (equivalently, polynomial-size formulas).",
+  "L": "Logarithmic space: problems solvable using O(log n) memory; contains TC0 and NC1.",
+  "uniform": "A circuit family is uniform if a single algorithm can build the n-th circuit; real architectures are uniform.",
+  "non-uniform": "A circuit family with no algorithm generating its members; can encode information ('advice') for each length.",
+  "DNF": "Disjunctive normal form: an OR of terms, each term an AND of literals. Its width is the largest number of literals in a term.",
+  "CNF": "Conjunctive normal form: an AND of clauses, each clause an OR of literals. Its width is the largest clause size.",
+  "decision tree": "A branching program that queries one input bit per node; its depth is the most bits read on any path.",
+  "random restriction": "Fixing a random subset of the input bits to 0/1 (independently) and leaving the rest free; the key averaging tool behind AC0 lower bounds.",
+  "switching lemma": "Hastad's lemma: a small-width DNF, hit by a random restriction, almost surely collapses to a shallow decision tree, hence 'switches' to a small-width CNF (and vice versa).",
+  "word problem": "Deciding whether a product of group elements equals the identity; for the group S5 it is NC1-complete.",
+  "S5": "The group of permutations of five objects; composing such permutations (state tracking) is NC1-complete (Barrington).",
+  "state tracking": "Maintaining a running state under a stream of updates, e.g. composing permutations; hard for fixed-depth models.",
+
+  "first-order logic": "Logic over string positions with quantifiers ∀/∃ over positions, order <, and 'symbol-at' predicates.",
+  "FO[<]": "First-order logic with the order relation; over strings it captures exactly the star-free regular languages.",
+  "star-free": "Regular languages buildable without the Kleene star (using union, concatenation, complement); equal to FO[<] and LTL.",
+  "monadic second-order logic": "First-order logic plus quantification over sets of positions; over strings it captures exactly the regular languages.",
+  "MSO": "Monadic second-order logic; by the Büchi-Elgot-Trakhtenbrot theorem it defines exactly the regular languages.",
+  "majority quantifier": "A quantifier Maj_i φ(i) that holds when φ is true at more than half the positions; the logical twin of a threshold gate.",
+  "FO(M)": "First-order logic with the majority quantifier; with built-in arithmetic it captures exactly (uniform) TC0.",
+  "descriptive complexity": "The study of complexity classes as logics, e.g. FO(M) = TC0, P = FO + least-fixed-point on ordered structures.",
+  "C-RASP": "A restricted version of the RASP transformer-programming language; languages definable in it tend to length-generalize.",
+  "RASP": "Restricted Access Sequence Processing: a small language whose operations mirror attention and feed-forward layers.",
+
+  "entropy": "Shannon entropy: the average surprise (in bits) of a distribution, and the best achievable average code length.",
+  "cross-entropy": "The average code length when you encode data from distribution p using a model q; the standard language-model loss.",
+  "KL divergence": "The extra bits per symbol from using model q instead of the true distribution p; zero only when q = p.",
+  "perplexity": "The exponential of the cross-entropy; the effective number of equally-likely choices the model is unsure among.",
+  "arithmetic coding": "A lossless code that turns any next-symbol predictor into a compressor by narrowing an interval; code length ≈ total log-loss.",
+  "Kolmogorov complexity": "The length of the shortest program that outputs a string; the ultimate (uncomputable) limit of compression.",
+  "minimum description length": "MDL: prefer the model minimizing (bits to describe the model) + (bits to encode the data with it); a formal Occam's razor.",
+  "MDL": "Minimum description length: choose the hypothesis that most compresses the data, model description included.",
+  "Solomonoff induction": "The ideal predictor that weights every program by 2^(-length); optimal but uncomputable.",
+  "Occam's razor": "Prefer the simplest hypothesis consistent with the data; formalized by MDL and Kolmogorov complexity."
+};

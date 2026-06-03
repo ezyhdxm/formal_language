@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>H.4 Grokked transformers as implicit reasoners</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/h4-grokked-reasoners";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread H</span>
+    <h1>H.4 Grokked transformers as implicit reasoners</h1>
+    <p class="lead">Can a transformer chain facts in its head, with no chain-of-thought? Wang, Yue, Su &amp; Sun show it can, but only after <em>grokking</em>: long after training accuracy saturates, a generalizing circuit slowly forms and overtakes rote memorization. Whether it then generalizes out of distribution depends, sharply, on the type of reasoning.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2405.15071 · source slug <code>wang_grokked_implicit_reasoners</code> · Wang, Yue, Su &amp; Sun, NeurIPS 2024 (Ohio State / CMU)</div>
+      <p class="claim">Transformers acquire implicit multi-hop reasoning (composition and comparison) only through grokking, extended training far past overfitting. Tracking internals shows a generalizing circuit form and outcompete the memorizing circuit; the circuit's cross-layer configuration explains why comparison generalizes out of distribution while composition does not.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2405.15071" target="_blank" rel="noopener">arXiv 2405.15071</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="f3-grokking.html">F.3 Grokking</a>
+        <a class="chip" href="h1-clock-and-pizza.html">H.1 Clock &amp; Pizza</a>
+        <a class="chip" href="../part4/44-analysis-methods.html">4.4 Analysis methods</a>
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 The Transformer</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Even strong LLMs stumble at <em>implicit</em> reasoning, composing facts they demonstrably know without writing the steps out. That weakness has real consequences: it bloats knowledge storage, makes updates leak, and blocks systematic generalization. This paper asks whether the limitation is fundamental or just a training-regime artifact, and answers with a controlled study that watches a transformer's internals across a very long training run. The result reframes grokking from a curiosity of modular arithmetic into a lens on when reasoning circuits form at all.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/h4-grokking.png" alt="Implicit reasoning examples (composition over facts, comparison of attributes) acquired only through extended grokking.">
+      <figcaption><span class="figsrc">Figure 1 · Wang, Yue, Su &amp; Sun, NeurIPS 2024 · <a href="https://arxiv.org/abs/2405.15071" target="_blank" rel="noopener">arXiv:2405.15071</a></span> Two implicit-reasoning types: composition (chain two stored facts, e.g. the birth year of Barack's wife) and comparison (relate two known attributes, e.g. who is older). Both are robustly acquired only through grokking.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <p>The model is trained on a controlled body of <span class="term" data-tip="A single stored fact, e.g. (Barack, wife, Michelle) or (Michelle, born_in, 1964).">atomic facts</span> plus <span class="term" data-tip="Facts derived by chaining atomic facts, e.g. the birth year of Barack's wife; these require multi-hop reasoning to answer.">inferred facts</span> that require chaining. Two reasoning types are studied:</p>
+    <ul>
+      <li><strong>Composition</strong>, chaining two facts: from (Barack, wife, Michelle) and (Michelle, born-in, 1964), answer "birth year of Barack's wife".</li>
+      <li><strong>Comparison</strong>, relating two known attributes: given two people's ages, answer who is older, e.g. from (Alice, age, 31) and (Bob, age, 27), answer "is Alice older than Bob?" with <em>yes</em>.</li>
+    </ul>
+    <p>Crucially, performance is split into <em>in-distribution</em> (entity combinations seen during training) and <em>out-of-distribution</em> (held-out combinations) test sets, and training runs far past the point where the loss on seen data has flattened.</p>
+
+    <h2>3 · The key idea: a generalizing circuit forms, slowly</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Finding <span class="mb-name">(Wang et al. 2024)</span></div>
+      <ul>
+        <li><strong>Reasoning by grokking.</strong> Implicit reasoning is acquired, but only with extended training far beyond overfitting; in-distribution test accuracy climbs long after training accuracy is perfect.</li>
+        <li><strong>Memorize then generalize.</strong> Internally, a memorizing circuit dominates early; a <span class="term" data-tip="The subnetwork that solves the task by genuinely chaining facts, as opposed to a memorizing circuit that stores answers. Grokking is its slow takeover.">generalizing circuit</span> forms gradually and wins as it becomes the more efficient way to fit the data, the mechanistic content of grokking here.</li>
+        <li><strong>Type decides OOD.</strong> Faced with held-out combinations, the model generalizes for <em>comparison</em> but fails systematically for <em>composition</em>. The difference is traced to how the circuit is laid out across layers: composition splits the two hops across layers in a way that does not compose for unseen first hops.</li>
+        <li><strong>Levers and a flex.</strong> The ratio of inferred to atomic facts controls how fast grokking happens; and a fully grokked small transformer beats GPT-4-Turbo and Gemini-1.5-Pro (relying on non-parametric memory) on a large-search-space reasoning task.</li>
+      </ul>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the experiments show)</span></div>
+      <p>The model is an 8-layer GPT-2-style transformer. For composition with \(|\mathcal{E}|=2000\) and inferred/atomic ratio \(\phi=7.2\), training accuracy passes \(99\%\) by about 14K steps, at which point in-distribution test accuracy is still only \(9.2\%\); it then groks to near-perfect after roughly \(50\times\) more steps. Out-of-distribution composition never generalizes, staying near zero even out to 2 million steps, whereas comparison does generalize out of distribution. Raising the ratio to \(\phi=18.0\) lets the model reach \(96.7\%\) before training even saturates. On the large-search-space reasoning task, the grokked transformer dominates frontier models using non-parametric memory (random guessing is \(33.3\%\)):</p>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>System</th><th>Accuracy</th></tr></thead>
+          <tbody>
+            <tr><td>Grokked transformer</td><td>99.3%</td></tr>
+            <tr><td>Gemini-1.5-Pro (Direct + retrieval)</td><td>37.3%</td></tr>
+            <tr><td>GPT-4-Turbo (Direct + retrieval)</td><td>33.3%</td></tr>
+            <tr><td>GPT-4-Turbo (CoT + retrieval)</td><td>31.3%</td></tr>
+            <tr><td>Gemini-1.5-Pro (CoT + retrieval)</td><td>12.0%</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(architecture suggestion)</span></div>
+      <p>Because composition's failure is a <em>configuration</em> problem, the second hop cannot reach the first hop's result across layers for novel inputs, the authors suggest encouraging cross-layer knowledge sharing (a parameter-sharing scheme in the spirit of Universal Transformers) to improve out-of-distribution composition. Mechanism diagnosis turning into an architectural fix is the same move as Pushdown Layers (<a href="b6-pushdown-layers.html">B.6</a>).</p>
+    </div>
+
+    <h3>See it: the grokking curves</h3>
+    <p>Training accuracy saturates fast; in-distribution test accuracy groks much later. Out-of-distribution accuracy is the tell: it rises for comparison but stalls for composition. Raise the inferred/atomic ratio to bring the grokking transition earlier.</p>
+    <div class="widget" id="gk">
+      <div class="wtitle">📈 Train vs. in-distribution vs. out-of-distribution accuracy</div>
+      <div class="whelp">Schematic of the paper's qualitative curves over log training steps.</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">reasoning:
+          <select id="gkT" style="font-family:var(--mono);padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text)">
+            <option value="comp">composition (OOD fails)</option>
+            <option value="cmp">comparison (OOD succeeds)</option>
+          </select>
+        </label>
+        <label style="font-family:var(--sans);font-size:.85rem">inferred/atomic ratio: <input id="gkR" type="range" min="1" max="9" value="4"><span id="gkRv" style="font-family:var(--mono)">4</span></label>
+      </div>
+      <div id="gkOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not "scaling alone fixes reasoning".</strong> The gains come from a training <em>regime</em> (grokking) and data composition, not parameter count, and frontier models without it still fail the hard task.</li>
+      <li><strong>Composition is not solved.</strong> Out-of-distribution composition remains a failure of the vanilla architecture; the cross-layer-sharing fix is a suggestion, not a finished result.</li>
+      <li><strong>Controlled facts, not the open world.</strong> The study uses a synthetic knowledge base; it isolates the phenomenon rather than measuring messy real corpora.</li>
+      <li><strong>Grokking is slow.</strong> "Far beyond overfitting" can mean orders of magnitude more steps, this is a scientific finding about what is possible, not an efficient recipe.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Grokking lineage.</strong> Extends the progress-measure view (<code>nanda_grokking_progress_measures</code>, <a href="f3-grokking.html">F.3</a>) and the algorithm-phase view of <a href="h1-clock-and-pizza.html">H.1</a> to multi-hop reasoning.</li>
+      <li><strong>Implicit vs. explicit.</strong> The implicit-reasoning failures motivate chain-of-thought as serial compute (<a href="d3-chain-of-thought.html">D.3</a>) and mirror the compositional limits of <a href="f4-compositionality-limits.html">F.4</a>.</li>
+      <li><strong>Diagnosis to design.</strong> Cross-layer sharing as a fix parallels the architectural inductive bias of <a href="b6-pushdown-layers.html">B.6</a>.</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Transformers can reason implicitly over stored facts, but only by grokking: a generalizing circuit slowly forms and overtakes a memorizing one well past overfitting. Whether it generalizes out of distribution depends on the circuit's cross-layer configuration, comparison succeeds, composition fails, and the inferred/atomic data ratio sets the grokking speed. Diagnosing the configuration suggests cross-layer sharing as a fix.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var T = document.getElementById("gkT"), R = document.getElementById("gkR"), Rv = document.getElementById("gkRv"), out = document.getElementById("gkOut");
+      function sig(x, mid, k) { return 1 / (1 + Math.exp(-k * (x - mid))); }
+      function render() {
+        var type = T.value, ratio = +R.value; Rv.textContent = ratio;
+        var W = 460, H = 200, pad = 34;
+        var grokMid = 7.5 - ratio * 0.45; // higher ratio -> earlier grokking
+        var xs = [];
+        for (var i = 0; i <= 60; i++) xs.push(i / 60 * 10); // log-steps 0..10
+        function curve(fn, col, dash, label, ly) {
+          var pts = xs.map(function (x) {
+            var y = fn(x);
+            var px = pad + x / 10 * (W - 2 * pad);
+            var py = H - pad - y * (H - 2 * pad);
+            return px.toFixed(1) + "," + py.toFixed(1);
+          }).join(" ");
+          return "<polyline points='" + pts + "' fill='none' stroke='" + col + "' stroke-width='2.5' " + (dash ? "stroke-dasharray='5 4'" : "") + "/>" +
+            "<text x='" + (W - pad - 2) + "' y='" + ly + "' font-size='10' text-anchor='end' fill='" + col + "' font-family='sans-serif'>" + label + "</text>";
+        }
+        var train = function (x) { return sig(x, 2.0, 2.2); };
+        var idt = function (x) { return sig(x, grokMid, 2.0); };
+        var ood = type === "cmp" ? function (x) { return 0.95 * sig(x, grokMid + 0.4, 1.9); }
+                                 : function (x) { return 0.5 * sig(x, grokMid, 1.6); }; // composition stalls ~chance
+        var svg = "<svg width='100%' viewBox='0 0 " + W + " " + H + "' style='max-width:480px'>";
+        svg += "<rect x='" + pad + "' y='" + pad + "' width='" + (W - 2 * pad) + "' height='" + (H - 2 * pad) + "' fill='none' stroke='var(--border)'/>";
+        svg += "<text x='" + (W / 2) + "' y='" + (H - 6) + "' font-size='10' text-anchor='middle' fill='var(--muted)' font-family='sans-serif'>training steps (log)</text>";
+        svg += "<text x='12' y='" + (H / 2) + "' font-size='10' text-anchor='middle' fill='var(--muted)' font-family='sans-serif' transform='rotate(-90 12 " + (H / 2) + ")'>accuracy</text>";
+        svg += curve(train, "#64748b", false, "train", pad + 12);
+        svg += curve(idt, "var(--accent)", false, "in-dist test", pad + 26);
+        svg += curve(ood, "var(--accent-2)", true, "out-of-dist test", pad + 40);
+        svg += "</svg>";
+        out.innerHTML = svg +
+          "<div style='font-family:var(--sans);font-size:.82rem;color:var(--text-soft);margin-top:4px'>" +
+          (type === "cmp"
+            ? "Comparison: the generalizing circuit transfers to unseen combinations, so OOD accuracy groks too."
+            : "Composition: in-distribution groks, but OOD stalls near chance, the two hops do not compose across layers for novel inputs.") +
+          " Higher inferred/atomic ratio shifts the grokking transition earlier.</div>";
+      }
+      T.onchange = render; R.oninput = render;
+      render();
+    })();
+  </script>
+</body>
+</html>

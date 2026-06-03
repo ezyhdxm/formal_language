@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>0.1 What is a formal language?</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "foundations/01-what-is-a-formal-language";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part 0 · Foundations</span>
+    <h1>0.1 What is a formal language?</h1>
+    <p class="lead">Before we can ask "what can a transformer compute?", we need a precise, tiny vocabulary for talking about <em>strings</em> and <em>sets of strings</em>. That vocabulary is formal language theory, and it takes about ten minutes to learn the core.</p>
+
+    <h2>Alphabets, strings, and languages</h2>
+    <p>Everything starts from three objects:</p>
+    <ul>
+      <li>An <strong>alphabet</strong> \(\Sigma\): a finite set of symbols, e.g. \(\Sigma = \{0,1\}\) or \(\Sigma=\{a,b,c\}\).</li>
+      <li>A <strong>string</strong> (or word) \(w = w_1 w_2 \cdots w_n\): a finite sequence of symbols from \(\Sigma\). Its <strong>length</strong> is \(|w| = n\). The unique <strong>empty string</strong> is written \(\varepsilon\) (length 0).</li>
+      <li>The set of <strong>all</strong> strings over \(\Sigma\) is \(\Sigma^{*}\). For \(\Sigma=\{0,1\}\), \(\Sigma^{*} = \{\varepsilon, 0, 1, 00, 01, 10, 11, 000, \dots\}\), countably infinite.</li>
+    </ul>
+    <p>A <strong>formal language</strong> is then simply a <em>set of strings</em>: any subset \(L \subseteq \Sigma^{*}\). That is the whole definition. The richness comes from <em>which</em> subsets we pick and <em>how hard</em> they are to describe.</p>
+
+    <div class="callout">
+      <div class="ct">★ Examples of languages over \(\Sigma=\{a,b\}\)</div>
+      <ul>
+        <li>\(L_1 = \{w : w \text{ has an even number of } a\text{'s}\}\), easy, "regular".</li>
+        <li>\(L_2 = \{a^n b^n : n \ge 0\} = \{\varepsilon, ab, aabb, aaabbb, \dots\}\), needs counting, "context-free".</li>
+        <li>\(L_3 = \{a^n b^n c^n : n \ge 0\}\), needs even more, "context-sensitive".</li>
+        <li>\(L_4 = \{\langle M,x\rangle : \text{Turing machine } M \text{ halts on } x\}\), undecidable.</li>
+      </ul>
+    </div>
+
+    <h2>Recognition vs. generation</h2>
+    <p>There are two dual ways to "know" a language, and both matter for neural nets:</p>
+    <ul>
+      <li><strong>Recognition (acceptors).</strong> A machine reads a string and answers <em>yes/no</em>: is \(w \in L\)? This is the membership problem. Most expressivity results about transformers are phrased this way: "can architecture \(X\) recognize language \(L\)?"</li>
+      <li><strong>Generation (grammars).</strong> A set of rules that <em>produces</em> exactly the strings of \(L\). We meet grammars in <a href="03-chomsky-hierarchy.html">§0.3</a>.</li>
+    </ul>
+
+    <div class="callout tip">
+      <div class="ct">Why this framing fits neural sequence models</div>
+      <p>A language model assigns probabilities to next tokens; thresholding "is this string plausible / well-formed?" turns it into a recognizer. Treating a task as a language, a crisp set of well-formed strings of <em>unbounded length</em>, lets us ask exact yes/no questions about capability, and import 70 years of theory about which machines can answer them.</p>
+    </div>
+
+    <h2>Try it: the string &amp; language playground</h2>
+    <p>Pick an alphabet and a membership rule, then test strings. (This uses a tiny deterministic acceptor under the hood, the formal version arrives in <a href="02-regular-languages-and-automata.html">§0.2</a>.)</p>
+
+    <div class="widget" id="play">
+      <div class="wtitle">🧪 Membership playground</div>
+      <div class="whelp">Choose a rule, type strings (one per line), and see which belong to the language.</div>
+      <div class="controls">
+        <select id="rule">
+          <option value="evenA">even number of a's</option>
+          <option value="anbn">aⁿbⁿ (equal a's then b's)</option>
+          <option value="startsA">starts with a</option>
+          <option value="palindrome">palindrome</option>
+        </select>
+      </div>
+      <textarea id="strings" rows="5" style="width:100%;font-family:var(--mono);padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text)">ab
+aabb
+aba
+abab
+</textarea>
+      <div id="out" style="margin-top:10px"></div>
+    </div>
+
+    <h2>The size problem (why classes exist)</h2>
+    <p>Here is a precise, slightly unsettling fact that explains why "classes" of languages are worth studying at all: there are vastly more languages than there are ways to describe them.</p>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Cantor: almost every language is indescribable)</span></div>
+      <p>Fix any alphabet \(\Sigma\) with at least one symbol. Then:</p>
+      <ol>
+        <li>\(\Sigma^{*}\) (all strings) is <strong>countably infinite</strong>;</li>
+        <li>the set of all languages \(2^{\Sigma^{*}}\) (all subsets of \(\Sigma^{*}\)) is <strong>uncountable</strong>; yet</li>
+        <li>there are only <strong>countably many</strong> finite descriptions (grammars, programs, automata), since each is itself a finite string over a finite alphabet.</li>
+      </ol>
+      <p>Consequently the describable languages form a countable subset of an uncountable set: <strong>all but a vanishing fraction of languages have no finite description of any kind</strong>, no grammar, no program, no machine.</p>
+    </div>
+
+    <details class="proof">
+      <summary>Show the proof (two countings and a diagonal argument)</summary>
+      <div class="proof-body">
+        <p><strong>(1) \(\Sigma^{*}\) is countable.</strong> List its strings in <em>shortlex</em> order: first by length, and within each length in dictionary order. Every string has a finite length, so it appears at some finite position in this list. That gives a bijection \(\Sigma^{*} \leftrightarrow \{0,1,2,\dots\}\), so we may write \(\Sigma^{*} = \{w_0, w_1, w_2, \dots\}\).</p>
+        <p><strong>(2) \(2^{\Sigma^{*}}\) is uncountable (diagonalization).</strong> Suppose, for contradiction, that the languages could be listed \(L_0, L_1, L_2, \dots\). Using the enumeration from (1), define the <em>diagonal language</em></p>
+        <p style="text-align:center">\[ D = \{\, w_i \in \Sigma^{*} : w_i \notin L_i \,\}. \]</p>
+        <p>For each index \(i\), \(D\) and \(L_i\) disagree about the string \(w_i\): by construction \(w_i \in D \iff w_i \notin L_i\). So \(D \neq L_i\) for <em>every</em> \(i\), meaning \(D\) is a language missing from the supposedly complete list, a contradiction. Hence no enumeration of all languages exists, so \(2^{\Sigma^{*}}\) is uncountable.</p>
+        <p><strong>(3) Descriptions are countable.</strong> Any finite description, a grammar, a source-code program, a transition table, is a finite string over some fixed finite symbol set. By the same argument as (1), there are only countably many such strings, and each describes at most one language. So at most countably many languages are describable.</p>
+        <p><strong>Conclusion.</strong> An uncountable set (all languages) cannot be covered by a countable set (the describable ones). Removing the countable describable languages still leaves uncountably many. So indescribable languages are not exotic exceptions, they are the overwhelming majority. <span class="qed">∎</span></p>
+      </div>
+    </details>
+
+    <p>The interesting languages are therefore the rare describable ones, and they fall into a beautiful nested ladder, the <a href="03-chomsky-hierarchy.html">Chomsky hierarchy</a>, graded by the kind of machine needed to recognize them. That ladder is exactly the measuring stick we will lay neural networks against. Next we build its bottom rung: regular languages and finite automata.</p>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>Alphabet, string, length, \(\varepsilon\), \(\Sigma^{*}\), language as a subset, and recognition vs. generation. That is enough to start reading any paper's "Preliminaries" section.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var rules = {
+        evenA: function (w) { return (w.split("a").length - 1) % 2 === 0; },
+        anbn: function (w) { return /^a*b*$/.test(w) && (w.split("a").length - 1) === (w.split("b").length - 1) && /^a*b*$/.test(w) && !/ba/.test(w); },
+        startsA: function (w) { return w[0] === "a"; },
+        palindrome: function (w) { return w === w.split("").reverse().join(""); }
+      };
+      function run() {
+        var rule = rules[document.getElementById("rule").value];
+        var lines = document.getElementById("strings").value.split("\n");
+        var html = "";
+        lines.forEach(function (raw) {
+          var w = raw.trim(); if (w === "" && lines.length > 1) return;
+          var disp = w === "" ? "ε" : w;
+          var ok = rule(w);
+          html += "<div style='font-family:var(--mono);margin:3px 0'><span class='verdict " + (ok ? "accept" : "reject") + "' style='min-width:74px;text-align:center'>" + (ok ? "∈ L" : "∉ L") + "</span> &nbsp;" + disp + "</div>";
+        });
+        document.getElementById("out").innerHTML = html;
+      }
+      document.getElementById("rule").addEventListener("change", run);
+      document.getElementById("strings").addEventListener("input", run);
+      run();
+    })();
+  </script>
+</body>
+</html>

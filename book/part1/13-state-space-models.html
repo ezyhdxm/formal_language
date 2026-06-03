@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1.3 State-space models &amp; recurrence</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part1/13-state-space-models";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part I · The learners</span>
+    <h1>1.3 State-space models &amp; recurrence</h1>
+    <p class="lead">State-space models (SSMs) like Mamba bring recurrence back, but engineered so it trains as fast as a transformer. The trick is to make the recurrence <em>linear</em>, which lets it be computed by a parallel scan. The catch, and the theme of this chapter, is that the very linearity that buys the speed is also what caps the model's power at the same place transformers sit.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites &amp; where this sits</div>
+      <div class="chips">
+        <a class="chip" href="11-rnn-lstm-as-machines.html">1.1 RNNs &amp; LSTMs</a>
+        <a class="chip" href="12-the-transformer-precisely.html">1.2 The Transformer</a>
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuit complexity</a>
+      </div>
+    </div>
+
+    <h2>A linear recurrence</h2>
+    <p>An SSM layer carries a hidden state \(h_t\), but its update is affine in the state, with no squashing nonlinearity in the loop.</p>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(linear state-space layer)</span></div>
+      <p>For matrices \(A, B, C\) (in Mamba, \(A\) is diagonal and \(A,B,C\) are functions of the input, "selective"),</p>
+      <p style="text-align:center">\[ h_t \;=\; A\,h_{t-1} + B\,x_t, \qquad y_t \;=\; C\,h_t, \qquad h_0 = \mathbf{0}. \]</p>
+      <p>Unrolling gives \(h_t = \sum_{k\le t} A^{\,t-k} B\,x_k\): each output is a (learned, decaying) weighted sum over the past. There is no \(\tanh\) wrapping \(h_{t-1}\), unlike the RNN of <a href="11-rnn-lstm-as-machines.html">1.1</a>.</p>
+    </div>
+
+    <h2>Why linearity means it can be parallelized</h2>
+    <p>A nonlinear RNN must be computed strictly left to right: \(h_t\) needs the finished \(h_{t-1}\). A linear recurrence escapes this because composing two linear steps is itself a linear step, so the steps can be combined in <em>any</em> order.</p>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(associativity &rarr; parallel scan)</span></div>
+      <p>Write each step as a pair \((A_t, b_t)\) acting by \(h \mapsto A_t h + b_t\). Composition \((A_2,b_2)\circ(A_1,b_1) = (A_2 A_1,\; A_2 b_1 + b_2)\) is <strong>associative</strong>, so the whole prefix can be reduced by a balanced tree (a parallel <em>scan</em>) in \(O(\log n)\) depth instead of \(O(n)\) sequential steps. That is exactly how Mamba reaches transformer-like training throughput while keeping a recurrent form.</p>
+    </div>
+
+    <h2>See the scan: sequential depth vs. parallel depth</h2>
+    <p>Both diagrams compute the same prefix combination of \(n\) inputs. The recurrent view is a chain of length \(n\); the parallel scan reaches every prefix in \(\lceil\log_2 n\rceil\) layers of work. Constant-ish depth is precisely what makes an SSM resemble a transformer rather than an LSTM.</p>
+    <div class="widget" id="scan">
+      <div class="wtitle">🌲 Prefix scan depth</div>
+      <div class="whelp">Each row is one parallel step; an arrow into position i means "combine with the element 2^r to the left." After the last row every position holds its full prefix result.</div>
+      <div class="controls">
+        <label style="font-size:.85rem">length n=<input id="scanN" type="range" min="2" max="12" value="8"><span id="scanNlbl">8</span></label>
+      </div>
+      <div id="scanOut" class="svg-wrap"></div>
+    </div>
+
+    <h2>The illusion of state</h2>
+    <p>The name "state-space model" suggests RNN-like sequential memory. For expressivity, that suggestion is misleading.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Merrill, Petty &amp; Sabharwal 2024)</span></div>
+      <p>Linear/selective SSMs (Mamba-style) are contained in (uniform) \(\mathsf{TC}^0\), the same constant-depth threshold class as soft-attention transformers. Consequently they cannot solve inherently sequential <span class="term" data-term="state tracking">state-tracking</span> problems such as the \(S_5\) word problem at a fixed depth, unless \(\mathsf{TC}^0 = \mathsf{NC}^1\).</p>
+    </div>
+    <p>The intuition is exactly the scan above: anything computable by an \(O(\log n)\)-depth parallel reduction lives in the low-depth circuit world. Genuine state tracking (composing non-commuting updates, <a href="../foundations/06-circuit-complexity.html">0.6</a>) resists being folded into a logarithmic-depth tree, so a linear recurrence cannot capture it however wide it is.</p>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the parallelism tradeoff)</span></div>
+      <p>This is the same bargain Merrill &amp; Sabharwal (2023) name for transformers. Parallelizable architectures (transformers, linear SSMs) buy training speed by giving up sequential depth, and sequential depth is exactly what hard state tracking needs. A nonlinear LSTM keeps that depth (it is genuinely sequential) but cannot be scanned, so it trains slowly. You cannot, with current designs, have both.</p>
+    </div>
+
+    <h2>Three learners on one map</h2>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Model</th><th>Recurrence</th><th>Train-time cost</th><th>Expressivity ceiling</th></tr></thead>
+        <tbody>
+          <tr><td>LSTM</td><td>nonlinear, sequential</td><td>\(O(n)\) sequential</td><td>counter languages; depth for state tracking (slow)</td></tr>
+          <tr><td>Transformer</td><td>none (attention)</td><td>parallel, \(O(n^2)\) compute</td><td>\(\mathsf{AC}^0\)-\(\mathsf{TC}^0\)</td></tr>
+          <tr><td>Linear SSM (Mamba)</td><td>linear, scannable</td><td>parallel, \(O(n\log n)\)</td><td>\(\mathsf{TC}^0\), like transformers</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>So the modern recurrence story is not "SSMs beat transformers at state." It is "SSMs match transformers' efficiency <em>and</em> their ceiling." For tasks that truly need serial computation, the recovery is the same for both: spend steps at inference (chain-of-thought, <a href="../foundations/03c-recursively-enumerable.html">0.3.3</a>) rather than hoping a single deeper-looking pass will do it.</p>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>The linear state-space recurrence and its unrolled weighted-sum form; why associativity turns it into an \(O(\log n)\)-depth parallel scan (the source of Mamba's speed); the illusion-of-state result placing SSMs in \(\mathsf{TC}^0\) alongside transformers; the parallelism-vs-depth tradeoff that explains why LSTMs keep sequential power at the cost of speed; and the three-architecture map. This closes Part I; Part II now reads specific papers against these models.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var slider = document.getElementById("scanN"), lbl = document.getElementById("scanNlbl"), out = document.getElementById("scanOut");
+      function render() {
+        var n = parseInt(slider.value, 10); lbl.textContent = n;
+        var D = Math.ceil(Math.log2(n));
+        var cw = 44, rh = 46, padX = 14, padY = 26;
+        var W = padX * 2 + n * cw, H = padY * 2 + (D + 1) * rh;
+        var svg = "<svg viewBox='0 0 " + W + " " + H + "' width='" + W + "'>";
+        function cx(i) { return padX + i * cw + cw / 2; }
+        function cy(r) { return padY + r * rh; }
+        // arrows first (under nodes)
+        for (var r = 0; r < D; r++) {
+          var off = Math.pow(2, r);
+          for (var i = 0; i < n; i++) {
+            // passthrough
+            svg += "<line x1='" + cx(i) + "' y1='" + (cy(r) + 8) + "' x2='" + cx(i) + "' y2='" + (cy(r + 1) - 8) + "' stroke='var(--border)' stroke-width='1.5'/>";
+            if (i - off >= 0) {
+              svg += "<line x1='" + cx(i - off) + "' y1='" + (cy(r) + 8) + "' x2='" + cx(i) + "' y2='" + (cy(r + 1) - 8) + "' stroke='var(--accent)' stroke-width='1.5' opacity='.8'/>";
+            }
+          }
+        }
+        for (var r2 = 0; r2 <= D; r2++) {
+          svg += "<text x='4' y='" + (cy(r2) + 4) + "' font-size='10' fill='var(--muted)' font-family='monospace'>" + (r2 === 0 ? "in" : "L" + r2) + "</text>";
+          for (var i2 = 0; i2 < n; i2++) {
+            var done = r2 === D;
+            var fill = done ? "var(--accent)" : "var(--bg-elev)";
+            var col = done ? "#fff" : "var(--text-soft)";
+            svg += "<circle cx='" + cx(i2) + "' cy='" + cy(r2) + "' r='8' fill='" + fill + "' stroke='var(--accent)' stroke-width='1.3'/>";
+            if (done) svg += "<text x='" + cx(i2) + "' y='" + (cy(r2) + 3) + "' font-size='8' text-anchor='middle' fill='" + col + "'>" + (i2 + 1) + "</text>";
+          }
+        }
+        svg += "</svg>";
+        out.innerHTML = svg +
+          "<p class='note' style='margin:.4em 0 0'>sequential recurrence would need <b>" + (n - 1) + "</b> steps; the parallel scan finishes in <b>" + D + "</b> (= &lceil;log&#8322; " + n + "&rceil;) layers.</p>";
+      }
+      slider.oninput = render; render();
+    })();
+  </script>
+</body>
+</html>

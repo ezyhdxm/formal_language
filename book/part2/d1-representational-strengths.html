@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>D.1 Representational strengths &amp; limits</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/d1-representational-strengths";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread D</span>
+    <h1>D.1 Representational strengths &amp; limits</h1>
+    <p class="lead">Circuit classes answer "possible or not". Communication complexity answers "how wide must it be". Sanford, Hsu and Telgarsky use it to show what a single attention head is genuinely good at, sparse averaging, and to prove crisp lower bounds: some innocent-looking tasks force a transformer's width or precision to grow with the input.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2306.02896 · source slug <code>sanford_representational_strengths</code> · Sanford, Hsu &amp; Telgarsky, NeurIPS 2023 (Columbia / NYU)</div>
+      <p class="claim">Self-attention computes <em>sparse averaging</em> (gather a few relevant items and average them) with a single head and small width, a task that fully-connected and recurrent models need far more resources for. But a reduction from communication complexity shows other tasks (certain triple/pairwise detection problems) require attention width or precision growing polynomially with sequence length \(n\); these are genuine, unconditional limits.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2306.02896" target="_blank" rel="noopener">arXiv 2306.02896</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../part1/12-the-transformer-precisely.html">1.2 Attention</a>
+        <a class="chip" href="../foundations/06-circuit-complexity.html">0.6 Circuits</a>
+        <a class="chip" href="d2-parallel-log-depth.html">D.2 Parallelism &amp; depth</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>The \(\mathsf{TC}^0\) bound (A.3) is coarse: it lumps "easy for a tiny transformer" together with "needs an enormous one". Communication complexity gives a finer instrument. It measures how many bits two parties must exchange to jointly compute a function, and that count translates into how much <em>width</em> (embedding dimension, heads) a transformer needs. The result is a pair of sharp, complementary statements: a task attention nails cheaply, and tasks it provably cannot do without growing.</p>
+    <figure class="paper-figure">
+      <img src="../assets/figures/d1-sparseavg.png" alt="Visualization of the sparse-averaging function: a query gathers a small set of relevant values and averages them.">
+      <figcaption><span class="figsrc">Figure 1 · Sanford, Hsu &amp; Telgarsky, NeurIPS 2023 · <a href="https://arxiv.org/abs/2306.02896" target="_blank" rel="noopener">arXiv:2306.02896</a></span> Sparse averaging: each query selects a small relevant subset and averages their values. One attention head does this with width independent of \(n\), the prototypical thing attention is for.</figcaption>
+    </figure>
+
+    <h2>2 · The setup, in our notation</h2>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(sparse averaging, \(q\text{SA}\))</span></div>
+      <p>Each position \(i\) names a small set \(S_i\) of \(q\) other positions; the target output at \(i\) is the average of the values at \(S_i\). It is the abstract core of "look up the few tokens that matter and combine them", and it is exactly an attention pattern that concentrates on \(q\) keys.</p>
+    </div>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(communication complexity, the lower-bound engine)</span></div>
+      <p>Split the input between Alice and Bob; the communication complexity of \(f\) is the minimum number of bits they must exchange to compute \(f\). A transformer that solves a task with small width yields a cheap protocol, so a task with <em>high</em> communication complexity forces large width. This is how the limits are proved, no unproven conjecture required.</p>
+    </div>
+
+    <h2>3 · The key idea: a strength and a matching limit</h2>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(Sanford, Hsu &amp; Telgarsky 2023)</span></div>
+      <ul>
+        <li><strong>Strength.</strong> One self-attention head computes \(q\)-sparse averaging with embedding width independent of \(n\). Matching this with an MLP or RNN needs width or depth scaling with \(n\), this is what attention buys.</li>
+        <li><strong>Limit.</strong> For certain pairwise/triple-detection tasks, a communication-complexity reduction forces attention width (or bit-precision) to grow polynomially in \(n\). A fixed-width transformer simply cannot represent them at scale. The model task is <em>Match3</em>: given a sequence, decide whether some three entries sum to \(0 \bmod p\). For instance on <code>3 1 4 2</code> with \(p=5\), no triple works (\(3{+}1{+}4\equiv3\), \(3{+}1{+}2\equiv1\), \(3{+}4{+}2\equiv4\), \(1{+}4{+}2\equiv2\)), so it rejects, whereas <code>3 1 4 1</code> accepts because \(3{+}1{+}1\equiv0\). The point is that each position may have to consult every pair, which is what drives the width lower bound.</li>
+      </ul>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(why this is the right resolution)</span></div>
+      <p>"In \(\mathsf{TC}^0\)" and "needs width \(\sqrt n\)" can both be true of the same task. Circuit class is about <em>depth</em> (parallel time); communication complexity is about <em>width</em> (how much must be compared at once). Reading them together is the honest account of a transformer's budget, and it sets up the depth story of <a href="d2-parallel-log-depth.html">D.2</a>.</p>
+    </div>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(what the preliminary experiments show)</span></div>
+      <p>The paper is mostly approximation-theoretic, but Appendix D adds a small empirical study on synthetic \(q\text{SA}\) (sequence length \(N=20\), sparsity \(q=3\), 1000 train and 1000 test examples, fit with Adam). Three models compete: one attention head (width and embedding \(m=100\)), a two-layer LSTM with hidden state 800 (200 times the 4-dimensional output), and an MLP with a 256-unit hidden layer. Only the attention head generalizes well across all runs, driving both train and test error toward zero, while the much larger LSTM and MLP do not. A trained head also recovers the hand-built construction: after 40000 Adam steps its attention matrix concentrates on exactly the \(q=3\) target positions of each query. This is the authors' own caveat-laden "preliminary" evidence, an inductive-bias hint, not a learnability theorem.</p>
+    </div>
+
+    <h3>See it: one head does sparse averaging</h3>
+    <p>A query gathers \(q\) relevant positions and averages their values. The width needed does not grow with the sequence, which is exactly the regime attention is efficient in.</p>
+    <div class="widget" id="sa">
+      <div class="wtitle">🎯 Sparse averaging with one head</div>
+      <div class="whelp">Pick how many positions the query attends to; the head averages just those.</div>
+      <div class="controls">
+        <label style="font-family:var(--sans);font-size:.85rem">relevant positions q:
+          <input id="saQ" type="range" min="1" max="8" value="3" style="vertical-align:middle;width:200px">
+          <span id="saQv" style="font-family:var(--mono)"></span>
+        </label>
+        <button id="saRand">new values</button>
+      </div>
+      <div id="saOut" style="margin-top:12px;overflow-x:auto"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>Not about learnability.</strong> Width sufficiency/necessity is representational; training dynamics are separate.</li>
+      <li><strong>Tasks are stylized.</strong> Sparse averaging and triple detection are clean abstractions, real workloads mix many such pieces.</li>
+      <li><strong>Width, not depth.</strong> The lower bounds bound width/precision; the depth hierarchy is the companion result (<a href="d2-parallel-log-depth.html">D.2</a>).</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>Companion paper.</strong> The depth/parallelism story by the same authors (<a href="d2-parallel-log-depth.html">D.2</a>).</li>
+      <li><strong>The coarse bound it refines.</strong> \(\mathsf{TC}^0\) (<a href="a3-saturated-tc0.html">A.3</a>) and the survey (<a href="g1-survey.html">G.1</a>).</li>
+      <li><strong>What attention is for.</strong> Induction/retrieval heads in practice (<a href="c2-flip-flop.html">C.2</a>, <a href="c4-in-context-automata.html">C.4</a>).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That communication complexity gives a width meter to complement the depth meter of circuit classes: one attention head computes sparse averaging with width independent of \(n\) (attention's signature strength), while certain detection tasks provably force width or precision to grow with \(n\). Depth and width are different budgets, and a transformer can be limited in either.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var Q = document.getElementById("saQ"), Qv = document.getElementById("saQv"), out = document.getElementById("saOut");
+      var n = 10, vals = [];
+      function reseed() { vals = []; for (var i = 0; i < n; i++) vals.push(Math.round(Math.random() * 9)); }
+      function render() {
+        var q = +Q.value; Qv.textContent = q;
+        var sel = []; for (var i = 0; i < q && i < n; i++) sel.push((i * 3 + 1) % n);
+        var W = Math.max(360, n * 42), pad = 24;
+        function cx(i) { return pad + i / (n - 1) * (W - 2 * pad); }
+        var qx = W / 2, sum = 0;
+        var svg = "<svg width='" + W + "' height='120' viewBox='0 0 " + W + " 120'>";
+        svg += "<defs><marker id='saar' markerWidth='7' markerHeight='7' refX='5' refY='3' orient='auto'><path d='M0,0 L6,3 L0,6 z' fill='var(--accent)'/></marker></defs>";
+        for (var i = 0; i < n; i++) {
+          var on = sel.indexOf(i) >= 0; if (on) sum += vals[i];
+          if (on) svg += "<line x1='" + qx + "' y1='30' x2='" + cx(i) + "' y2='66' stroke='var(--accent)' stroke-width='1.8' opacity='.7' marker-end='url(#saar)'/>";
+          svg += "<circle cx='" + cx(i) + "' cy='74' r='" + (on ? 12 : 8) + "' fill='" + (on ? "var(--accent-2)" : "var(--bg-elev)") + "' stroke='var(--border)'/>";
+          svg += "<text x='" + cx(i) + "' y='78' font-size='11' text-anchor='middle' font-family='monospace' fill='" + (on ? "#fff" : "var(--muted)") + "'>" + vals[i] + "</text>";
+        }
+        svg += "<circle cx='" + qx + "' cy='22' r='7' fill='var(--accent)'/><text x='" + qx + "' y='12' font-size='9' text-anchor='middle' fill='var(--muted)' font-family='sans-serif'>query</text>";
+        svg += "</svg>";
+        var avg = q ? (sum / q) : 0;
+        out.innerHTML = svg + "<div style='font-family:var(--sans);font-size:.85rem;margin-top:4px'>average of " + q + " selected values = <b>" + avg.toFixed(2) + "</b> &nbsp;·&nbsp; one head, width independent of n = " + n + ".</div>";
+      }
+      Q.oninput = render;
+      document.getElementById("saRand").onclick = function () { reseed(); render(); };
+      reseed(); render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>0.3.2 Context-sensitive languages &amp; linear-bounded automata</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "foundations/03b-context-sensitive-languages";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part 0 · Foundations</span>
+    <h1>0.3.2 Context-sensitive languages &amp; linear-bounded automata</h1>
+    <p class="lead">The third rung. Context-sensitive languages (CSLs) sit strictly between context-free and recursively enumerable. They are recognized when the machine may read and write a tape, but only as much tape as the input is long. That bounded, fully-addressable memory is exactly what lets them enforce <em>three</em> coupled counts like \(a^n b^n c^n\).</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="03-chomsky-hierarchy.html">0.3 Grammars &amp; the hierarchy</a>
+        <a class="chip" href="03a-context-free-languages.html">0.3.1 Context-free languages</a>
+      </div>
+    </div>
+
+    <div class="callout warn">
+      <div class="ct">A note on sources</div>
+      <p>The Hopcroft–Motwani–Ullman textbook concentrates on the regular, context-free, and Turing-machine levels; it treats restricted machines (e.g. multistack and counter machines) in §8.4 but does not give context-sensitive grammars a dedicated chapter. So this page grounds the context-sensitive rung in the framing used by our in-corpus paper, Delétang et al. (2023), <em>Table 1</em> and §3, which places it explicitly in the hierarchy.</p>
+    </div>
+
+    <h2>The grammar restriction, explained</h2>
+    <p>Recall from <a href="03-chomsky-hierarchy.html">§0.3</a> and <a href="03a-context-free-languages.html">§0.3.1</a> that a grammar rewrites strings using productions "left side \(\to\) right side". A <strong>context-free</strong> production has the shape \(A \to \gamma\): a single variable \(A\) on the left, rewritten to some string \(\gamma\) <em>no matter what surrounds it</em>.</p>
+    <p>A <strong>context-sensitive</strong> production adds a <em>context</em> around the variable:</p>
+    <p style="text-align:center">\[ \underbrace{\alpha}_{\text{left context}}\; A \;\underbrace{\beta}_{\text{right context}} \;\;\to\;\; \alpha\; \underbrace{\gamma}_{\text{replacement}} \;\beta . \]</p>
+    <p>Here every symbol has a specific role:</p>
+    <ul>
+      <li>\(A\) is a single <strong>variable</strong> (non-terminal), the symbol actually being rewritten;</li>
+      <li>\(\alpha\) and \(\beta\) are strings of terminals and/or variables forming the <strong>context</strong> to the left and right of \(A\) (either may be empty);</li>
+      <li>\(\gamma\) is the non-empty string that <strong>replaces</strong> \(A\).</li>
+    </ul>
+    <p>Read it as a conditional rewrite: "<em>\(A\) may turn into \(\gamma\), but only when it appears with \(\alpha\) on its left and \(\beta\) on its right.</em>" The surrounding symbols \(\alpha,\beta\) are copied through unchanged, they merely gate when the rule fires, which is exactly why it is called context-<em>sensitive</em> (Delétang et al., Table 1). Context-<em>free</em> rules are the special case \(\alpha=\beta=\varepsilon\), where the context is empty and the rewrite is unconditional.</p>
+
+    <div class="callout tip">
+      <div class="ct">An equivalent, more intuitive view: non-contracting rules</div>
+      <p>Because the context \(\alpha,\beta\) is preserved and the replacement \(\gamma\) is non-empty, the right side is never shorter than the left side. Equivalently, a context-sensitive grammar is one whose every production is <strong>non-contracting</strong>: the string can grow or stay the same length as we derive, but it can never <em>shrink</em>. This is the property that lets an LBA recognize the language in space bounded by the input (next section).</p>
+    </div>
+
+    <p>A concrete grammar makes the idea click. The classic context-sensitive grammar for \(\{a^n b^n c^n : n \ge 1\}\) uses one rule that <em>reorders</em> symbols in context and three that <em>convert</em> variables to terminals only next to the right neighbour:</p>
+
+    <details class="proof">
+      <summary>Show a worked context-sensitive grammar for \(a^n b^n c^n\)</summary>
+      <div class="proof-body">
+        <p>Variables \(S, B, C\); terminals \(a, b, c\); start symbol \(S\). Productions:</p>
+        <p style="text-align:center">
+          \(S \to a\,S\,B\,C \;\mid\; a\,B\,C\) &nbsp;(1,2)<br>
+          \(C\,B \to B\,C\) &nbsp;(3, a context-sensitive reordering rule)<br>
+          \(a\,B \to a\,b\) &nbsp;(4) &nbsp;&nbsp; \(b\,B \to b\,b\) &nbsp;(5)<br>
+          \(b\,C \to b\,c\) &nbsp;(6) &nbsp;&nbsp; \(c\,C \to c\,c\) &nbsp;(7)
+        </p>
+        <p>Rules (1,2) generate \(n\) copies of \(a\) followed by a scrambled block of \(B\)'s and \(C\)'s. Rule (3) sorts them so all \(B\)'s precede all \(C\)'s. Rules (4,5) turn each \(B\) into \(b\) only when its left neighbour is already an \(a\) or \(b\); rules (6,7) likewise turn each \(C\) into \(c\). The "convert only next to the correct neighbour" conditions are the contexts \(\alpha\), which force the three blocks to come out equal in size and in order.</p>
+        <p><strong>Derivation of \(aabbcc\)</strong> \((n=2)\):</p>
+        <p style="font-family:var(--mono);font-size:.92rem;line-height:1.9">
+          \(S \Rightarrow aSBC \Rightarrow a\,aBC\,BC = aaBCBC\)<br>
+          \(\Rightarrow aaB\underline{BC}C\) &nbsp;<span style="color:var(--text-soft)">(rule 3 on the inner \(CB\))</span><br>
+          \(\Rightarrow a\underline{ab}BCC = aabBCC\) &nbsp;<span style="color:var(--text-soft)">(rule 4)</span><br>
+          \(\Rightarrow aa\underline{bb}CC = aabbCC\) &nbsp;<span style="color:var(--text-soft)">(rule 5)</span><br>
+          \(\Rightarrow aab\underline{bc}C = aabbcC\) &nbsp;<span style="color:var(--text-soft)">(rule 6)</span><br>
+          \(\Rightarrow aabb\underline{cc} = aabbcc\) &nbsp;<span style="color:var(--text-soft)">(rule 7)</span>
+        </p>
+        <p>Notice every rule keeps the string the same length or longer (non-contracting), and rule (3) is genuinely context-sensitive: it rewrites in place. No context-free grammar can do this, because a single stack cannot keep three counts aligned (the pumping argument of <a href="03a-context-free-languages.html">§0.3.1</a>).</p>
+        <p class="qed">∎</p>
+      </div>
+    </details>
+
+    <h2>First, what is a tape and a Turing machine?</h2>
+    <p>The machine for this rung is described in terms of a <em>Turing machine</em>, which we have not met yet (it gets its own treatment in <a href="03c-recursively-enumerable.html">§0.3.3</a> and <a href="05-turing-machines.html">§0.5</a>). Here is just enough to make sense of this page.</p>
+    <div class="callout">
+      <div class="ct">★ Tape and Turing machine, in one paragraph</div>
+      <p>A <strong>tape</strong> is the machine's memory: an infinite strip divided into <strong>cells</strong>, each holding one symbol, with a <strong>head</strong> that sits over one cell at a time. A <strong>Turing machine</strong> (Hopcroft–Motwani–Ullman §8.2) is a finite-state controller attached to such a head; at each step it <em>reads</em> the symbol under the head, optionally <em>writes</em> a new symbol there, and <em>moves</em> the head one cell left or right, changing state. Two features distinguish the tape from the simpler memories we have seen: it is <strong>read/write</strong> (a stack only lets you touch the top; a tape cell can be revisited and overwritten) and it is <strong>random-access along the strip</strong> (the head can travel back and forth). Where a finite automaton (§0.2) has <em>no</em> writable memory and a pushdown automaton (§0.3.1) has a <em>stack</em>, a Turing machine has this fully general tape.</p>
+    </div>
+
+    <h2>The machine: a linear-bounded automaton</h2>
+    <p>A <strong>linear-bounded automaton</strong> (LBA) is simply a Turing machine with one restriction: the head may only use the stretch of tape that originally held the input, so the working memory is bounded by (a constant times) the input length, hence "linear-bounded" (a "bounded tape, all entries accessible," Delétang et al., Table 1). Compared with the pushdown automaton of §0.3.1, an LBA gains two things:</p>
+    <ul>
+      <li><strong>Random access.</strong> A stack exposes only its top entry; an LBA's head can move to and rewrite <em>any</em> cell of the input region.</li>
+      <li><strong>But bounded size.</strong> Unlike a full Turing machine, whose tape is unbounded and may keep extending as the computation runs (§0.3.3), an LBA is fenced in. The instant it receives an input of length \(n\), it is given a fixed work region of about \(c\cdot n\) cells (a constant \(c\) times the input length, picture the \(n\) input cells themselves, walled off by end-markers the head may not cross) and can never write past that wall. The window does <em>not</em> expand while the machine runs; a longer input simply arrives with a proportionally larger, but still finite, workspace. That is enough scratch space to keep several counts aligned at once, but not enough to compute forever.</li>
+    </ul>
+    <p>The constant \(c\) does not affect which languages an LBA recognizes: a tape of \(c\cdot n\) cells and one of exactly \(n\) cells define the same class, since \(c\) symbols can be packed into one "fat" cell by enlarging the tape alphabet. This is why the bound is often stated simply as "the input cells."</p>
+    <p>That bounded read/write tape is exactly the power needed to bridge the gap between "match two things" (a stack) and "match three at once":</p>
+
+    <div class="widget" id="abc">
+      <div class="wtitle">🔢 Is it \(a^n b^n c^n\)?</div>
+      <div class="whelp">The canonical context-sensitive (but not context-free) language: equal blocks of a's, then b's, then c's. A single stack can't do this; a bounded tape can.</div>
+      <div class="controls">
+        <input id="abcIn" type="text" value="aabbcc" size="24">
+      </div>
+      <div id="abcOut" style="margin-top:8px"></div>
+    </div>
+
+    <p>Delétang et al. confirm the placement: \(a^n b^n c^n\) is a "simple context-sensitive language," and they observe that RNNs/LSTMs can learn it only "in a very limited way, i.e., they generalize only to lengths close to those seen during training" (§2).</p>
+
+    <h2>Why this rung is still "decidable"</h2>
+    <p>Bounding the tape has a profound consequence that the next rung (<a href="03c-recursively-enumerable.html">§0.3.3</a>) will lose: a context-sensitive language can always be decided by an algorithm that halts on <em>every</em> input. This is the theorem that lets us say the halting set escapes this rung.</p>
+
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(every context-sensitive language is recursive)</span></div>
+      <p>If \(L\) is context-sensitive, then there is an algorithm that, given any input \(w\), <strong>always halts</strong> and correctly answers whether \(w \in L\). In short, \(\text{CSL} \subseteq \text{Recursive}\) (HMU §9.3).</p>
+    </div>
+
+    <details class="proof">
+      <summary>Show the proof (two views: finite configurations, or non-contracting derivations)</summary>
+      <div class="proof-body">
+        <p><strong>Machine view (count configurations).</strong> Let an <span class="term" data-term="LBA">LBA</span> \(M\) with state set \(Q\) and tape alphabet \(\Gamma\) recognize \(L\), using only the \(n\) cells holding \(w\) (\(|w|=n\)). A <em>configuration</em> is (current state, head position, tape contents), so the number of distinct configurations is at most</p>
+        <p style="text-align:center">\[ |Q| \cdot n \cdot |\Gamma|^{\,n}, \]</p>
+        <p>a finite number \(C(n)\) depending only on \(n\). Simulate \(M\) on \(w\) for at most \(C(n)\) steps. If \(M\) accepts within that many steps, accept; if it halts-and-rejects, reject; and if it runs for more than \(C(n)\) steps without halting, it must have <em>repeated</em> a configuration (pigeonhole) and is therefore in an infinite loop that will never accept, so we may safely reject. The simulation always terminates, so \(L\) is recursive.</p>
+        <p><strong>Grammar view (non-contracting derivations).</strong> Equivalently, take a context-sensitive grammar for \(L\). Its rules are <span class="term" data-term="non-contracting">non-contracting</span>, so a derivation can never make the current string shorter. To test \(w\) with \(|w|=n\), search for a derivation while discarding any sentential form of length \(&gt; n\): only finitely many strings over the grammar's symbols have length \(\le n\), so this is a finite reachability search. It halts and answers membership. <span class="qed">∎</span></p>
+        <p style="font-family:var(--sans);font-size:.85rem;color:var(--muted)">(The converse fails: not every recursive language is context-sensitive, so the inclusion CSL \(\subsetneq\) Recursive is also strict.)</p>
+      </div>
+    </details>
+
+    <h2>Where this lands for neural networks</h2>
+    <ul>
+      <li><strong>Bounded tape is required to length-generalize.</strong> In Delétang et al.'s empirical map, context-sensitive tasks are solved (with extrapolation to longer inputs) only by the <strong>Tape-RNN</strong>, a controller augmented with a bounded, fully-addressable memory, i.e. an LBA-like memory. Plain RNNs, LSTMs, and Transformers fail to generalize at this level (see <a href="../part2/f1-chomsky-hierarchy.html">F.1</a>).</li>
+      <li><strong>Transformers are bounded below this rung in a different sense.</strong> The survey of Strobl et al. (2024) characterizes (fixed-depth) transformers by <em>circuit</em> classes such as \(\mathsf{TC}^0\) rather than by a Chomsky rung; these classes cannot capture many context-sensitive languages, which is one reason a single forward pass cannot length-generalize on them (see <a href="../part2/g1-survey.html">G.1</a> and the circuit chapter <a href="06-circuit-complexity.html">§0.6</a>).</li>
+    </ul>
+
+    <div class="callout">
+      <div class="ct">★ But aren't transformers "Turing-complete"?</div>
+      <p>This is the natural objection: if transformers are <span class="term" data-term="Turing-complete">Turing-complete</span> (Pérez et al.; Siegelmann &amp; Sontag for RNNs), how can they stumble on a mere context-sensitive language? Because that theorem is about a <em>different machine wearing the same name</em>. Turing-completeness is proved for a transformer granted two things no trained model has: an <strong>unbounded number of autoregressive steps</strong> (the growing output sequence plays the role of the tape) and <strong>unbounded numerical precision</strong> (one activation can hold an entire tape). It is the same sense in which a CPU is "universal" only given unlimited memory and time.</p>
+      <p>The recognizers studied on this rung are the realistic kind: <strong>fixed depth, bounded precision, a single forward pass</strong> that must <em>length-generalize</em>. That object is provably confined to \(\mathsf{TC}^0\), which is why it cannot keep three counts aligned for \(a^n b^n c^n\) as length grows. Hand the model serial steps back through a <span class="term" data-term="chain of thought">chain of thought</span> and its power climbs the ladder again. The full reconciliation, with the steps-vs-precision picture, is in <a href="05-turing-machines.html">§0.5</a>, and the chain-of-thought half in <a href="../part2/d3-chain-of-thought.html">D.3</a>.</p>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>The context-sensitive production form \(\alpha A\beta \to \alpha\gamma\beta\) (rewrite in context, non-contracting); the LBA = Turing machine with a tape bounded by the input; that \(a^n b^n c^n\) lives here, not in CF; and that neural models need a bounded random-access memory (Tape-RNN) to climb this rung.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var inp = document.getElementById("abcIn"), out = document.getElementById("abcOut");
+      function check() {
+        var w = inp.value;
+        var m = /^(a*)(b*)(c*)$/.exec(w);
+        var ok = false, why = "";
+        if (w === "") { ok = true; why = "n = 0 (empty string) ✓"; }
+        else if (!m || /[^abc]/.test(w)) { why = "must be a's then b's then c's only"; }
+        else {
+          var na = m[1].length, nb = m[2].length, nc = m[3].length;
+          ok = (na === nb && nb === nc);
+          why = "a×" + na + ", b×" + nb + ", c×" + nc + (ok ? ", all equal ✓" : ", counts differ ✗");
+        }
+        out.innerHTML = "<span class='verdict " + (ok ? "accept" : "reject") + "'>" + (ok ? "∈ aⁿbⁿcⁿ" : "∉ aⁿbⁿcⁿ") + "</span> &nbsp; <span style='font-family:var(--mono);color:var(--text-soft)'>" + why + "</span>";
+      }
+      inp.addEventListener("input", check); check();
+    })();
+  </script>
+</body>
+</html>

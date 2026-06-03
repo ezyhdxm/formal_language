@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>E.1 A formal hierarchy of RNN architectures</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part2/e1-rnn-hierarchy";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part II · Expressivity &amp; mechanism · Thread E</span>
+    <h1>E.1 A formal hierarchy of RNN architectures</h1>
+    <p class="lead">"RNN" is not one thing. Simple RNNs, GRUs, QRNNs, and LSTMs differ sharply in what they can compute. Merrill, Weiss, Goldberg, Schwartz, Smith &amp; Yahav organize them with two clean axes, memory and rational recurrence, and prove the separations, explaining the long-standing folklore that LSTMs can count but their cousins cannot.</p>
+
+    <div class="paper-head">
+      <div class="meta">arXiv:2004.08500 · source slug <code>merrill_formal_hierarchy_rnn</code> · Merrill et al., ACL 2020</div>
+      <p class="claim">RNN architectures form a hierarchy along two formal properties, space complexity (how much memory the state encodes) and rational recurrence (whether the update is a weighted finite automaton); in particular the LSTM is provably <em>not</em> rational, which separates it from the QRNN, and stacking/pooling expands capacity.</p>
+      <div class="chips">
+        <a class="chip" href="https://arxiv.org/abs/2004.08500" target="_blank" rel="noopener">arXiv 2004.08500</a>
+      </div>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="../foundations/02-regular-languages-and-automata.html">0.2 Automata</a>
+        <a class="chip" href="../foundations/04-counter-and-dyck.html">0.4 Counter languages</a>
+        <a class="chip" href="../part1/11-rnn-lstm-as-machines.html">1.1 RNNs &amp; LSTMs</a>
+      </div>
+    </div>
+
+    <h2>1 · Why anyone should care</h2>
+    <p>Before transformers, the central question of "what can a sequence model compute?" was asked about RNNs, and the answers transfer. The clean theoretical statement (Siegelmann-Sontag) that an Elman RNN is Turing-complete relies on infinite precision and unbounded time, assumptions that, once removed, collapse the model's power dramatically (<a href="../part1/11-rnn-lstm-as-machines.html">1.1</a>). This paper does the realistic accounting: under bounded precision, which simple architectural choices change expressive power, and by how much? The answers underpin every later RNN-vs-Transformer comparison (including <a href="f1-chomsky-hierarchy.html">F.1</a>).</p>
+
+    <h2>2 · The setup: two axes and the saturated model</h2>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(the two formal properties)</span></div>
+      <p><strong>Space complexity</strong> measures how many distinct configurations the hidden state can meaningfully occupy as the input grows: \(O(1)\) (finite-state), \(\Theta(\log n)\) (a counter, since a count up to \(n\) needs \(\log n\) bits), or more. <strong>Rational recurrence</strong> asks whether the recurrent update can be computed by a weighted finite automaton (WFA); rational models have a "simpler", finite-state-like update.</p>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(why "saturated")</span></div>
+      <p>To make the analysis tractable, the paper studies <em>saturated</em> RNNs: push the weights to large magnitude so activations hit their asymptotes (\(\tanh\to\pm1\), \(\sigma\to\{0,1\}\)). This discretizes the dynamics into the network's "capacity skeleton" and exposes the combinatorial structure. The authors conjecture, and find experimental support, that the learnable capacity of real (unsaturated) RNNs follows the same hierarchy.</p>
+    </div>
+
+    <h2>3 · The key idea: where each architecture lands</h2>
+    <p>The two axes sort the familiar variants, and the separations are the contribution. The headline is a genuine inequivalence: the LSTM's cell does something no weighted finite automaton can.</p>
+    <div class="mathblock thm">
+      <div class="mb-h">Theorem <span class="mb-name">(Merrill et al. 2020, selected separations)</span></div>
+      <ul>
+        <li><strong>The LSTM is not rational.</strong> Its additive cell state can implement an unbounded counter, a function no WFA computes. This formally separates the LSTM from rational models.</li>
+        <li><strong>QRNN is rational</strong> (its update factors through a WFA), hence cannot count in the same sense, despite often matching LSTM accuracy at lower cost.</li>
+        <li><strong>Simple RNNs and GRUs</strong> sit low: with saturation they are essentially finite-state, with \(O(1)\) effective memory.</li>
+        <li><strong>Stacking layers and choosing pooling functions</strong> provably enlarge capacity, so depth and read-out structure matter, not just the cell.</li>
+      </ul>
+    </div>
+    <div class="mathblock thm">
+      <div class="mb-h">Results <span class="mb-name">(the small experiment that checks the theory)</span></div>
+      <p>The paper is mostly proofs, but Section 5 adds a training experiment showing the saturated hierarchy carries over to real, unsaturated networks trained by gradient descent. Models train on strings of length \(64\) and are tested on longer ones, against a majority-class baseline.</p>
+      <ul>
+        <li><strong>Counter language \(L_5=\{x\in(a\mid b)^* : |\#_a(x)-\#_b(x)|<5\}\)</strong> (a balanced-label cousin of \(a^n b^n\)): an LSTM with a linear decoder is perfect for \(n\le 64\) and generalizes well beyond; a one-layer QRNN cannot fully learn it even at \(n=64\); only a two-layer QRNN, or a QRNN paired with a two-layer decoder, learns it (and still generalizes less well than the LSTM).</li>
+        <li><strong>\(a^n b^n \Sigma^*\):</strong> the LSTM and a two-layer QRNN are flawless at \(n=64\), while a one-layer QRNN sits at the majority baseline for every \(n\), with either a one-layer or two-layer decoder.</li>
+      </ul>
+      <p>In both tasks the models that learned the language are exactly the ones the saturated theory predicts, which is the evidence for the conjecture that learnable capacity follows the saturated hierarchy.</p>
+    </div>
+    <figure class="paper-figure">
+      <img src="../assets/figures/e1-hierarchy.png" alt="Two-by-three grid sorting RNN variants by space complexity and rational recurrence: GRU/RNN finite-state, QRNN counter-blind, LSTM counter-aware, Stack-RNN memory networks.">
+      <figcaption><span class="figsrc">Figure 1 · Merrill, Weiss, Goldberg, Schwartz, Smith &amp; Yahav, ACL 2020 · <a href="https://arxiv.org/abs/2004.08500" target="_blank" rel="noopener">arXiv:2004.08500</a></span> The hierarchy of state expressiveness for saturated models. Vertical axis is space complexity (\(\Theta(1)\), \(\Theta(\log n)\), \(\Theta(n)\)); horizontal axis is rational vs. non-rational recurrence. GRU/RNN are finite-state, QRNN is counter-blind but rational, the LSTM is the counter-aware non-rational model.</figcaption>
+    </figure>
+
+    <p>The intuition for the LSTM separation is the additive cell update \(c_t = f_t\odot c_{t-1} + i_t\odot \tilde c_t\): with saturated gates this becomes "add or hold", a counter that grows with the number of additions, hence \(\Theta(\log n)\) space. A GRU's convex interpolation \(h_t=(1-z_t)h_{t-1}+z_t\tilde h_t\) keeps the state bounded inside the hull of past values, so it cannot run a counter away to infinity. This is precisely why LSTMs handle \(a^n b^n\) (accept <code>aaabbb</code>, reject <code>aabbb</code> or <code>aaabb</code>: it must check the count of \(a\)s equals the count of \(b\)s) and simple counter languages while GRUs and simple RNNs do not (<a href="../foundations/04-counter-and-dyck.html">0.4</a>).</p>
+
+    <h3>See it: counting cell vs. convex cell</h3>
+    <p>Feed a string of \(+\) (push) and \(-\) (pop) symbols. The LSTM-style additive cell tracks the true running count (unbounded memory); the GRU-style convex cell stays trapped between its past values and saturates, losing the count. This is the separation, made concrete.</p>
+    <div class="widget" id="rh">
+      <div class="wtitle">🔢 Additive (LSTM) vs. convex (GRU) state</div>
+      <div class="whelp">+ adds 1, − subtracts 1. Additive cell = true counter; convex cell = bounded interpolation, z=0.5.</div>
+      <div class="controls">
+        <input id="rhIn" type="text" value="+ + + - + + - -" spellcheck="false"
+          style="font-family:var(--mono);padding:6px 8px;border-radius:7px;border:1px solid var(--border);background:var(--bg-elev);color:var(--text);width:200px">
+        <button id="rhRand" class="primary">Random</button>
+      </div>
+      <div id="rhOut" style="margin-top:10px"></div>
+    </div>
+
+    <h2>4 · What it does <em>not</em> say</h2>
+    <ul>
+      <li><strong>It is about saturated capacity.</strong> The proofs concern the saturated idealization; the extension to unsaturated, trained networks is a (well-supported) conjecture, not a theorem.</li>
+      <li><strong>Capacity is not learnability.</strong> That an LSTM <em>can</em> count does not mean it learns the counter on every task; and rational models often match LSTMs in practice on natural data.</li>
+      <li><strong>Not the Turing-complete story.</strong> The unbounded-precision Turing-completeness of RNNs is explicitly the unrealistic baseline this paper replaces with bounded-precision accounting.</li>
+    </ul>
+
+    <h2>5 · Connections</h2>
+    <ul>
+      <li><strong>The learners chapter.</strong> <a href="../part1/11-rnn-lstm-as-machines.html">1.1</a> develops the additive-cell counter and the precision caveat in detail.</li>
+      <li><strong>Counter languages.</strong> <a href="../foundations/04-counter-and-dyck.html">0.4</a> is the formal home of the \(a^n b^n\) / Dyck-1 counting that separates LSTM from GRU.</li>
+      <li><strong>Empirical confirmation.</strong> <a href="f1-chomsky-hierarchy.html">F.1</a> (Delétang et al.) finds exactly this: LSTMs clear regular and counter tasks, simple RNNs do not.</li>
+      <li><strong>The transformer mirror.</strong> The analogous "what can attention compute" hierarchy is Thread A (<a href="a3-saturated-tc0.html">A.3</a> uses the same saturated idea for transformers).</li>
+    </ul>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>That RNNs form a real hierarchy along two axes, memory (space complexity) and rational recurrence (WFA-computable update). The LSTM is provably not rational because its additive cell is an unbounded counter, separating it from the rational QRNN; simple RNNs and GRUs are essentially finite-state; and depth plus pooling add capacity. This grounds the folklore that "LSTMs count, GRUs don't" and sets the RNN baseline for the architecture comparisons later in the book.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var inp = document.getElementById("rhIn"), out = document.getElementById("rhOut");
+      function parse() { return inp.value.trim().split(/\s+/).filter(function (x) { return x === "+" || x === "-"; }); }
+      function chip(txt, bg) {
+        return "<span style='display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:24px;padding:0 6px;margin:1px;border-radius:6px;background:" +
+          bg + ";color:#fff;font-family:var(--mono);font-size:.72rem;font-weight:700'>" + txt + "</span>";
+      }
+      function render() {
+        var xs = parse();
+        if (!xs.length) { out.innerHTML = "<span style='color:var(--muted)'>enter + and − symbols</span>"; return; }
+        var add = 0, conv = 0, z = 0.5, addRow = "", convRow = "", symRow = "";
+        xs.forEach(function (s) {
+          var target = s === "+" ? 1 : -1;
+          add += target;                                  // additive: unbounded counter
+          conv = (1 - z) * conv + z * target;             // convex: bounded interpolation toward ±1
+          symRow += chip(s, "var(--muted)");
+          addRow += chip(add, "var(--accent)");
+          convRow += chip(conv.toFixed(2), "#0d9488");
+        });
+        out.innerHTML =
+          "<div style='display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center'>" +
+            "<div style='font-family:var(--sans);font-size:.78rem;color:var(--muted)'>input</div><div style='line-height:1.9'>" + symRow + "</div>" +
+            "<div style='font-family:var(--sans);font-size:.78rem;font-weight:700'>additive (LSTM)</div><div style='line-height:1.9'>" + addRow + "</div>" +
+            "<div style='font-family:var(--sans);font-size:.78rem;font-weight:700'>convex (GRU)</div><div style='line-height:1.9'>" + convRow + "</div>" +
+          "</div>" +
+          "<div style='font-family:var(--sans);font-size:.8rem;color:var(--muted);margin-top:8px'>" +
+            "The additive cell reaches <strong>" + add + "</strong> (a true count). The convex cell is pinned in (−1, 1) at <strong>" + conv.toFixed(2) +
+            "</strong> and forgets older symbols, so it cannot tell apart strings with different counts once they are long.</div>";
+      }
+      inp.oninput = render;
+      document.getElementById("rhRand").onclick = function () {
+        var n = 6 + Math.floor(Math.random() * 6), a = [];
+        for (var i = 0; i < n; i++) a.push(Math.random() < 0.55 ? "+" : "-");
+        inp.value = a.join(" "); render();
+      };
+      render();
+    })();
+  </script>
+</body>
+</html>

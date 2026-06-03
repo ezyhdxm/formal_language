@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4.4 Analysis &amp; interpretability methods</title>
+  <link rel="stylesheet" href="../assets/css/book.css">
+  <script>window.PAGE_ID = "part4/44-analysis-methods";</script>
+</head>
+<body>
+  <main class="content article">
+    <span class="kicker">Part IV · The empirical playbook</span>
+    <h1>4.4 Analysis &amp; interpretability methods</h1>
+    <p class="lead">A trained model that scores well has not explained itself. This chapter is the analyst's toolkit: how to turn accuracy into understanding, from behavioral curves you can plot in an afternoon to causal interventions that pin a behavior on a specific attention head, and the program-based methods that give you ground truth to check against.</p>
+
+    <div class="callout prereq">
+      <div class="ct">Prerequisites</div>
+      <div class="chips">
+        <a class="chip" href="41-empirical-turn.html">4.1 The empirical turn</a>
+        <a class="chip" href="43-training-techniques.html">4.3 Training techniques</a>
+        <a class="chip" href="../foundations/07-logic-descriptive-complexity.html">0.7 RASP / C-RASP</a>
+      </div>
+    </div>
+
+    <h2>Level 1: behavioral analysis</h2>
+    <p>Before opening the box, characterize the behavior. These methods need only the model's outputs.</p>
+    <ul>
+      <li><strong>Per-length accuracy curves.</strong> Plot accuracy against test length. A flat line is genuine extrapolation; a cliff just past the training cap \(N\) is the signature of a length-bound shortcut. This single plot organizes Delétang, Zhou, Ruoss, and Kazemnejad.</li>
+      <li><strong>Per-token loss.</strong> Average loss at each position over many sequences. A sudden drop at the position where a mechanism "kicks in" (Olsson et al.'s in-context tokens) localizes <em>when</em> the model starts using context.</li>
+      <li><strong>Error taxonomies and red-teaming.</strong> Categorize mistakes rather than counting them. Liu et al.'s flip-flop study deliberately searches for rare long-range errors ("attention glitches") that average accuracy hides but that mirror real LLM hallucinations.</li>
+    </ul>
+
+    <h2>See it: the length-generalization curve</h2>
+    <p>The same task, two training recipes. Toggle between a model that learned a length-bound shortcut and one that generalizes. The cliff vs. plateau is the most-used diagnostic in this literature (illustrative numbers).</p>
+    <div class="widget" id="lg">
+      <div class="wtitle">📉 Accuracy vs. test length</div>
+      <div class="whelp">Vertical dashed line is the training cap N=8. Bars to its right are extrapolation.</div>
+      <div class="controls">
+        <button id="lgShort" class="primary">Shortcut model</button>
+        <button id="lgRobust">Robust model</button>
+      </div>
+      <div id="lgOut"></div>
+    </div>
+
+    <h2>Level 2: probing</h2>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(probing classifier)</span></div>
+      <p>Freeze the model, run it on inputs, and train a small classifier (often linear) to predict a hypothesized quantity, e.g. the current counter value, the bracket depth, or whether a span is a constituent, from a hidden state. High probe accuracy means the information is <em>linearly available</em> at that layer.</p>
+    </div>
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(the probing caveat)</span></div>
+      <p>A powerful probe can <em>memorize</em> the mapping, reporting structure the model does not actually use. Guard against this with control tasks (probe a random label) and by checking that ablating the probed feature changes behavior. Murty et al.'s tree-structuredness probe is a good template: it measures how tree-like the computation is and correlates that with generalization, rather than asserting it.</p>
+    </div>
+
+    <h2>Level 3: mechanistic interpretability</h2>
+    <p>These methods establish <em>causal</em> claims about internal components, not just correlations.</p>
+    <ul>
+      <li><strong>Attention-pattern inspection.</strong> Visualize where each head attends. Often the first clue: an induction head visibly attends from the current token to the token that followed its previous occurrence.</li>
+      <li><strong>Ablation / knockout.</strong> Zero or mean-ablate a head (or neuron) and measure the change in loss or task accuracy. A large, specific jump implicates that component. Olsson et al. ablate candidate induction heads and watch in-context learning collapse.</li>
+      <li><strong>Activation patching (causal tracing).</strong> Run a clean and a corrupted input; copy one activation from the clean run into the corrupted run and see whether the correct answer is restored. Patching localizes <em>which</em> activation carries the needed information.</li>
+      <li><strong>Feature analysis.</strong> Decompose what a component computes. Nanda et al. show a grokked modular-addition transformer implements a <span class="term" data-tip="Computing a*b mod p by mapping inputs to sines/cosines and reading off a frequency, a discrete Fourier trick.">Fourier-multiplication</span> algorithm, recovered by inspecting the learned embeddings in the frequency basis.</li>
+      <li><strong>Phase-change detection.</strong> Track a metric across training and flag abrupt transitions. Olsson et al. use the derivative of the in-context loss to detect the sudden formation of induction heads.</li>
+    </ul>
+
+    <div class="mathblock ex">
+      <div class="mb-h">Example <span class="mb-name">(a recipe: "is there an induction head?")</span></div>
+      <p>1) Plot per-token loss and look for a drop deep into the sequence (in-context learning is happening). 2) Compute a <em>prefix-matching score</em> per head: how much it attends from a token to the position after its earlier copy. 3) Compute a <em>copying score</em>: does writing through that head increase the logit of the attended-to token? 4) Ablate the top-scoring heads and confirm in-context performance falls. Converging evidence, not one number, is the standard (Olsson et al. 2022).</p>
+    </div>
+
+    <h2>Level 4: program-based analysis and ground truth</h2>
+    <p>The methods above can fool you because you rarely know the true mechanism. Two tools supply it:</p>
+    <ul>
+      <li><strong>RASP as a hypothesis language.</strong> Conjecture the algorithm as a RASP / C-RASP program (<a href="../foundations/07-logic-descriptive-complexity.html">0.7</a>), then test the implied attention patterns and intermediate quantities against the real model. If your RASP program needs a head that the model does not have, your hypothesis is wrong.</li>
+      <li><strong>Tracr for ground truth.</strong> Lindner et al. (2023) compile a RASP program into actual transformer weights whose mechanism is <em>known by construction</em>. This is the unit test for interpretability: if a probe or patching method cannot recover the mechanism Tracr deliberately installed, distrust that method on real models.</li>
+    </ul>
+
+    <h2>Progress measures: tying training dynamics to mechanism</h2>
+    <div class="mathblock def">
+      <div class="mb-h">Definition <span class="mb-name">(progress measure)</span></div>
+      <p>A scalar, derived from the <em>mechanism</em> rather than the loss, that increases smoothly as the model forms the target circuit. Nanda et al. define progress measures for modular addition (e.g. how concentrated the embeddings are on key Fourier frequencies) and show they rise during the apparently "flat" pre-grokking phase, revealing that generalization was forming all along.</p>
+    </div>
+    <p>The lesson generalizes: once you have a mechanistic hypothesis, you can usually define a quantity that tracks its emergence, converting a mysterious phase change into a measurable trajectory.</p>
+
+    <h2>Case study: PARITY and chain-of-thought</h2>
+    <p>No single task exercises this whole toolkit better than <strong>PARITY</strong>: given a string of bits, output 1 if the number of 1s is odd. It is the drosophila of the field because it sits exactly on the boundary we drew in <a href="../foundations/06-circuit-complexity.html">0.6</a>: a fixed-depth transformer cannot compute it in one pass over arbitrary lengths (it is not in \(\mathsf{AC}^0\), and uniform attention shortcuts are brittle), yet it is trivial for a machine that keeps one bit of running state. That gap is precisely what makes its <em>mechanism</em> worth dissecting, and what chain-of-thought is built to close.</p>
+
+    <h3>How the hidden state evolves while learning it</h3>
+    <p>Huang, Liang &amp; Yang (2025) analyze the training dynamics of a one-layer transformer on two regular-language tasks, "even pairs" and "parity check". Their finding is a clean two-phase trajectory: in <em>phase one</em> the attention layer grows quickly and maps inputs into linearly separable vectors; in <em>phase two</em> attention freezes while the linear head grows logarithmically toward a max-margin separator, and the loss decays like \(O(1/t)\). The punchline for us: even-pairs is learnable directly by the one-pass model, but <strong>parity-check is not, unless chain-of-thought is folded in</strong>, either at inference on a model trained for even-pairs, or during training. This is the empirical counterpart to the expressivity barrier.</p>
+
+    <h3>What the attention pattern actually computes</h3>
+    <p>Li, Guo &amp; Andreas (2025) reverse-engineer how trained LMs track permutation/parity state and find <em>two</em> distinct learned circuits. One is an <span class="term" data-tip="Combine prefix results pairwise in a tree so the running value is available everywhere at once.">associative scan</span>. The other, which they name the <strong>parity-associative algorithm</strong>, uses dedicated <em>parity heads</em> together with hidden-state <em>registers</em> that store the running parity and its complement. Critically, they do not stop at "this head looks like it counts": they confirm the mechanism with linear probes (is parity linearly readable?), representation/activation patching (does copying that register flip the answer?), attention maps, and the structure of the model's <em>errors</em>. That converging-evidence stack is exactly Levels 2 and 3 above, applied to one task.</p>
+
+    <div class="mathblock rem">
+      <div class="mb-h">Remark <span class="mb-name">(why parity is a probing sweet-spot)</span></div>
+      <p>The hypothesized quantity, running parity, is a single bit with a known ground-truth value at every position. So a probe's accuracy is interpretable, a control task (predict a random bit) is easy to define, and patching has an unambiguous target. Most "is the structure really there?" caveats become checkable here, which is why parity recurs as a benchmark for interpretability methods, not just for expressivity.</p>
+    </div>
+
+    <h3>Does chain-of-thought solve it?</h3>
+    <p>Yes, and provably so. Kim &amp; Suzuki (2024) show that a one-layer transformer applied <em>recursively to its own output</em> learns any subset-parity in a single gradient step when trained with teacher-forced intermediate states (process supervision). The mechanism is the one the widget below makes concrete: writing the running parity after each bit turns one globally-hard problem into a chain of trivial one-step XORs, each of which a shallow model can do. This is the learning-side echo of Merrill &amp; Sabharwal's expressivity result that serial decoding steps buy real power (developed in <a href="../part2/d3-chain-of-thought.html">D.3</a>).</p>
+
+    <h3>See it: the parity scratchpad</h3>
+    <p>Toggle bits and watch the difference between the one-shot demand (produce the final parity from a single pass) and the chain-of-thought decomposition (emit the running parity after each bit). Flips are highlighted; each scratchpad cell is one easy serial step.</p>
+    <div class="widget" id="par">
+      <div class="wtitle">⊕ Parity: one-shot vs. scratchpad</div>
+      <div class="whelp">Click a bit to flip it. The chain emits \(p_i = p_{i-1} \oplus b_i\) at each step; the final cell is the answer a no-CoT model must produce in one pass.</div>
+      <div class="controls">
+        <button id="parAdd">+ bit</button>
+        <button id="parDel">− bit</button>
+        <button id="parRand" class="primary">Randomize</button>
+      </div>
+      <div id="parBits" style="margin:10px 0"></div>
+      <div id="parOut"></div>
+    </div>
+
+    <h3>But is the chain faithful?</h3>
+    <p>A visible chain is only useful evidence if the model's answer actually depends on it. Two results bracket the question. Kudo et al. (2024) probe symbolic multi-step arithmetic layer-by-timestep and find the answer is <em>not</em> present after reading the problem but is built incrementally along the chain, with a recency-biased dependency graph, evidence that CoT is faithful <em>for these tasks</em>. Turpin et al. (2023) supply the counter-example: under biasing cues, models silently change their answer while producing rationales that never mention the cue, so a fluent chain can be unfaithful. Hao et al.'s COCONUT (2024) pushes the other direction, moving the "thinking" into a continuous latent state fed back as the next embedding, so the serial computation need not be verbalized at all. Treat the printed chain as a hypothesis to verify with probing and patching, not as a transcript of the computation.</p>
+
+    <div class="callout warn">
+      <div class="ct">⚠ Common traps</div>
+      <p>Attention is not explanation by itself; a striking pattern needs an ablation to earn a causal claim. Probes can read structure the model ignores. And a single salient head rarely tells the whole story: report converging evidence, prefer interventions over correlations, and validate your method on a Tracr model where the answer is known.</p>
+    </div>
+
+    <div class="callout prereq">
+      <div class="ct">✓ You now know</div>
+      <p>The four levels of analysis: behavioral (length curves, per-token loss, error taxonomies), probing (and its memorization caveat), mechanistic (attention inspection, ablation, activation patching, feature analysis, phase-change detection), and program-based ground truth (RASP hypotheses, Tracr); plus progress measures that connect training dynamics to the forming circuit. Together with <a href="43-training-techniques.html">4.3</a> this is the empirical playbook the papers of Part II use. The synthesis in <a href="../part5/51-unified-picture.html">Part V</a> places it all on one map.</p>
+    </div>
+  </main>
+
+  <script src="../assets/data/toc.js"></script>
+  <script src="../assets/data/papers.js"></script>
+  <script src="../assets/js/widgets.js"></script>
+  <script src="../assets/js/book.js"></script>
+  <script>
+    (function () {
+      var out = document.getElementById("lgOut");
+      var N = 8, maxLen = 16;
+      function curve(kind) {
+        var acc = [];
+        for (var L = 1; L <= maxLen; L++) {
+          var a;
+          if (L <= N) a = 0.97 + 0.03 * Math.sin(L);
+          else if (kind === "short") a = Math.max(0.5, 0.97 - 0.12 * (L - N));   // cliff
+          else a = 0.95 - 0.01 * (L - N);                                          // gentle
+          acc.push(Math.max(0.5, Math.min(1, a)));
+        }
+        return acc;
+      }
+      function render(kind) {
+        var acc = curve(kind);
+        var bars = acc.map(function (a, i) {
+          var L = i + 1;
+          var h = Math.round(a * 90);
+          var beyond = L > N;
+          var col = beyond ? (a > 0.85 ? "var(--accent)" : "#f87171") : "var(--muted)";
+          return "<div style='display:flex;flex-direction:column;align-items:center;gap:2px'>" +
+            "<div style='width:16px;height:90px;display:flex;align-items:flex-end'>" +
+            "<div style='width:100%;height:" + h + "px;background:" + col + ";border-radius:3px 3px 0 0'></div></div>" +
+            "<div style='font-family:var(--mono);font-size:.62rem;color:var(--muted)'>" + L + "</div></div>";
+        }).join("");
+        out.innerHTML =
+          "<div style='display:flex;gap:4px;align-items:flex-end;position:relative;padding:6px 0'>" + bars + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.78rem;color:var(--muted);margin-top:4px'>" +
+          "x-axis: test length · dashed cap at N=" + N + " · " +
+          (kind === "short" ? "accuracy falls off a cliff past N (shortcut)" : "accuracy stays high past N (generalizes)") + "</div>";
+      }
+      document.getElementById("lgShort").onclick = function () { render("short"); this.classList.add("primary"); document.getElementById("lgRobust").classList.remove("primary"); };
+      document.getElementById("lgRobust").onclick = function () { render("robust"); this.classList.add("primary"); document.getElementById("lgShort").classList.remove("primary"); };
+      render("short");
+    })();
+
+    (function () {
+      var bits = [1, 0, 1, 1, 0, 1, 0];
+      var bitsEl = document.getElementById("parBits");
+      var outEl = document.getElementById("parOut");
+      function chip(txt, bg, fg, mono) {
+        return "<span style='display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 6px;border-radius:6px;background:" +
+          bg + ";color:" + (fg || "#fff") + ";font-family:" + (mono === false ? "var(--sans)" : "var(--mono)") + ";font-size:.8rem;font-weight:700'>" + txt + "</span>";
+      }
+      function renderBits() {
+        bitsEl.innerHTML = "";
+        bits.forEach(function (b, i) {
+          var c = document.createElement("button");
+          c.textContent = b;
+          c.style.cssText = "width:30px;height:30px;margin-right:5px;border-radius:7px;cursor:pointer;border:1px solid var(--border);" +
+            "font-family:var(--mono);font-weight:700;background:" + (b ? "var(--accent)" : "var(--bg-elev)") + ";color:" + (b ? "#fff" : "var(--text)") + ";";
+          c.onclick = function () { bits[i] ^= 1; renderAll(); };
+          bitsEl.appendChild(c);
+        });
+      }
+      function renderChain() {
+        var p = 0, rows = [chip("p0=0", "var(--muted)", "#fff")];
+        bits.forEach(function (b, i) {
+          var prev = p; p ^= b;
+          var flipped = p !== prev;
+          rows.push("<span style='color:var(--muted);margin:0 2px'>→</span>");
+          rows.push("<span title='p" + (i + 1) + " = p" + i + " ⊕ b" + (i + 1) + " = " + prev + " ⊕ " + b + " = " + p + "'>" +
+            chip("⊕" + b + "=" + p, flipped ? "#f59e0b" : "var(--bg-elev)", flipped ? "#fff" : "var(--text)") + "</span>");
+        });
+        var answer = p;
+        outEl.innerHTML =
+          "<div style='margin:6px 0 4px;font-family:var(--sans);font-size:.78rem;color:var(--muted)'>One-shot demand (no CoT): produce this in a single pass</div>" +
+          "<div style='margin-bottom:12px'>" + chip("PARITY = " + answer, answer ? "var(--accent)" : "var(--muted)", "#fff", false) + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.78rem;color:var(--muted);margin-bottom:4px'>Chain-of-thought: one easy XOR per step (orange = parity flipped)</div>" +
+          "<div style='display:flex;flex-wrap:wrap;align-items:center;gap:3px;line-height:2.1'>" + rows.join("") + "</div>" +
+          "<div style='font-family:var(--sans);font-size:.78rem;color:var(--muted);margin-top:8px'>" +
+          bits.length + " bits · " + bits.reduce(function (a, x) { return a + x; }, 0) + " ones · the chain replaces one hard global query with " +
+          bits.length + " trivial serial updates</div>";
+      }
+      function renderAll() { renderBits(); renderChain(); if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([outEl]); }
+      document.getElementById("parAdd").onclick = function () { if (bits.length < 16) { bits.push(Math.round(Math.random())); renderAll(); } };
+      document.getElementById("parDel").onclick = function () { if (bits.length > 1) { bits.pop(); renderAll(); } };
+      document.getElementById("parRand").onclick = function () { bits = bits.map(function () { return Math.round(Math.random()); }); renderAll(); };
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
